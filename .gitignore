@@ -1,0 +1,37 @@
+# Python / Archipelago
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# Build & Release Outputs
+build/
+dist/
+*.apworld
+*.zip
+
+# Rust Native Plugin
+game_mod/native/target/
+Cargo.lock
+
+# Extracted Game Data & Local Backups (NEVER commit copyrighted game assets)
+extracted/
+backups/
+*.pak
+*.sig
+*.baf
+*.bpr
+*.bik
+*.iso
+*.exe
+*.asi
+*.dll
+*.luac
+
+# Local developer paths & logs
+local_paths.json
+*.log
+.DS_Store
+Thumbs.db
