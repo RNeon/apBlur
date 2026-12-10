@@ -55,7 +55,7 @@ class StarterCarClass(Choice):
 
 
 class TrapChance(Range):
-    """Percentage probability that a filler item is replaced with a race trap (Rift Brake, Shock, Mine, 1-Hit HP)."""
+    """Percentage probability that a filler item is replaced with a race trap (Speed Brake, Shock Field, Mine Blast, Phantom Ram, or Critical 1-Hit HP)."""
     display_name = "Trap Chance"
     range_start = 0
     range_end = 100

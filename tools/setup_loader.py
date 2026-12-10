@@ -71,6 +71,8 @@ def uninstall_loader(blur_dir: Path) -> None:
         [
             "amax/plugins/plugins.lua",
             "amax/plugins/archipelago/init.lua",
+            "amax/plugins/archipelago/hud_banner.lua",
+            "amax/plugins/archipelago/catalog.lua",
             "amax/plugins/archipelago/blur_ap.dll",
         ]
     )
