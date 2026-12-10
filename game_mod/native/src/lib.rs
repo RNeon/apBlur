@@ -14,6 +14,7 @@ use memory::PerkType;
 use std::ffi::c_int;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 
@@ -283,23 +284,269 @@ unsafe extern "C" fn lua_ap_key_pressed(l: *mut LuaState) -> c_int {
     1
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn luaopen_archipelago_blur_ap(l: *mut LuaState) -> c_int {
-    let _ = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open("amax/log/apblur.log");
-    file_log(&format!(
-        "[blur_ap.dll] Initializing native module v{}...",
-        env!("CARGO_PKG_VERSION")
-    ));
+fn sanitize_filename(raw: &str) -> String {
+    let s: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.is_empty() {
+        "default".to_string()
+    } else {
+        s
+    }
+}
 
-    let hooked = memory::install_hooks();
-    file_log(&format!(
-        "[blur_ap.dll] GivePerkToSlot & SpPerkMsg vtable hooks installed: {hooked}"
-    ));
+fn session_file_path(room_key: &str) -> PathBuf {
+    let dir = PathBuf::from("amax/plugins/archipelago/sessions");
+    let _ = fs::create_dir_all(&dir);
+    dir.join(format!("{}.txt", sanitize_filename(room_key)))
+}
 
+unsafe extern "C" fn lua_ap_get_processed_index(l: *mut LuaState) -> c_int {
+    let key = lua_ffi::arg_string(l, 1).unwrap_or_else(|| "default".to_string());
+    let idx = fs::read_to_string(session_file_path(&key))
+        .ok()
+        .and_then(|s| s.trim().parse::<i32>().ok())
+        .unwrap_or(-1);
+    lua_ffi::lua_pushnumber(l, idx as f64);
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_processed_index(l: *mut LuaState) -> c_int {
+    let Some(key) = lua_ffi::arg_string(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let Some(idx) = lua_ffi::arg_i32(l, 2) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let ok = fs::write(session_file_path(&key), format!("{idx}\n")).is_ok();
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+const DEFAULT_CFG_TEMPLATE: &str = "\
+# apBlur — Archipelago Connection Config
+# Edit server/slot/password below (or press F4 in-game to reconnect after saving).
+server=localhost:38281
+slot=Neon
+password=
+auto_connect=1
+debug_hotkeys=0
+";
+
+fn ensure_config_file() -> PathBuf {
+    let dir = PathBuf::from("amax/plugins/archipelago");
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join("connection.cfg");
+    if !path.exists() {
+        let _ = fs::write(&path, DEFAULT_CFG_TEMPLATE);
+    }
+    path
+}
+
+unsafe extern "C" fn lua_ap_read_config(l: *mut LuaState) -> c_int {
+    let path = ensure_config_file();
+    let mut server = "localhost:38281".to_string();
+    let mut slot = "Neon".to_string();
+    let mut password = String::new();
+    let mut auto_connect = true;
+    let mut debug_hotkeys = false;
+
+    if let Ok(contents) = fs::read_to_string(path) {
+        for raw_line in contents.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                let key = k.trim().to_ascii_lowercase();
+                let val = v.trim();
+                match key.as_str() {
+                    "server" | "host" => server = val.to_string(),
+                    "slot" | "name" | "player" => slot = val.to_string(),
+                    "password" | "pass" => password = val.to_string(),
+                    "auto_connect" => {
+                        auto_connect = matches!(val.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+                    }
+                    "debug_hotkeys" => {
+                        debug_hotkeys = matches!(val.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    lua_ffi::push_str(l, &server);
+    lua_ffi::push_str(l, &slot);
+    lua_ffi::push_str(l, &password);
+    lua_ffi::lua_pushboolean(l, if auto_connect { 1 } else { 0 });
+    lua_ffi::lua_pushboolean(l, if debug_hotkeys { 1 } else { 0 });
+    5
+}
+
+unsafe extern "C" fn lua_ap_save_config(l: *mut LuaState) -> c_int {
+    let Some(server) = lua_ffi::arg_string(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let Some(slot) = lua_ffi::arg_string(l, 2) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let password = lua_ffi::arg_string(l, 3).unwrap_or_default();
+    let auto_connect = lua_ffi::arg_bool(l, 4).unwrap_or(true);
+    let debug_hotkeys = lua_ffi::arg_bool(l, 5).unwrap_or(false);
+
+    let path = ensure_config_file();
+    let body = format!(
+        "# apBlur — Archipelago Connection Config\nserver={server}\nslot={slot}\npassword={password}\nauto_connect={}\ndebug_hotkeys={}\n",
+        if auto_connect { 1 } else { 0 },
+        if debug_hotkeys { 1 } else { 0 },
+    );
+    let ok = fs::write(path, body).is_ok();
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_is_career_loaded(l: *mut LuaState) -> c_int {
+    lua_ffi::lua_pushboolean(l, if memory::is_career_loaded() { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_tier_unlocked(l: *mut LuaState) -> c_int {
+    let Some(id) = lua_ffi::arg_i32(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let unlocked = lua_ffi::arg_bool(l, 2).unwrap_or(false);
+    lua_ffi::lua_pushboolean(l, if memory::set_tier_unlocked(id, unlocked) { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_boss_unlocked(l: *mut LuaState) -> c_int {
+    let Some(id) = lua_ffi::arg_i32(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let unlocked = lua_ffi::arg_bool(l, 2).unwrap_or(false);
+    lua_ffi::lua_pushboolean(l, if memory::set_boss_unlocked(id, unlocked) { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_is_boss_defeated_raw(l: *mut LuaState) -> c_int {
+    let Some(id) = lua_ffi::arg_i32(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    lua_ffi::lua_pushboolean(l, if memory::is_boss_defeated_raw(id) { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_event_unlocked(l: *mut LuaState) -> c_int {
+    let Some(id) = lua_ffi::arg_i32(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let unlocked = lua_ffi::arg_bool(l, 2).unwrap_or(false);
+    lua_ffi::lua_pushboolean(l, if memory::set_event_unlocked(id, unlocked) { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_vehicle_unlocked(l: *mut LuaState) -> c_int {
+    let Some(id) = lua_ffi::arg_i32(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let unlocked = lua_ffi::arg_bool(l, 2).unwrap_or(false);
+    lua_ffi::lua_pushboolean(l, if memory::set_vehicle_unlocked(id, unlocked) { 1 } else { 0 });
+    1
+}
+
+fn custom_session_file_path(prefix: &str, room_key: &str) -> PathBuf {
+    let dir = PathBuf::from("amax/plugins/archipelago/sessions");
+    let _ = fs::create_dir_all(&dir);
+    dir.join(format!("{prefix}_{}.txt", sanitize_filename(room_key)))
+}
+
+unsafe extern "C" fn lua_ap_load_fan_demands(l: *mut LuaState) -> c_int {
+    let key = lua_ffi::arg_string(l, 1).unwrap_or_else(|| "default".to_string());
+    let path = custom_session_file_path("fandemands_set", &key);
+    let keys: Vec<String> = fs::read_to_string(path)
+        .ok()
+        .map(|s| {
+            s.lines()
+                .map(str::trim)
+                .filter(|ln| !ln.is_empty())
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let count = memory::reset_completed_fan_demands(keys);
+    lua_ffi::lua_pushnumber(l, count as f64);
+    1
+}
+
+unsafe extern "C" fn lua_ap_poll_new_fan_demands(l: *mut LuaState) -> c_int {
+    let key = lua_ffi::arg_string(l, 1).unwrap_or_else(|| "default".to_string());
+    let newly = memory::drain_new_fan_demands();
+    if !newly.is_empty() {
+        let path = custom_session_file_path("fandemands_set", &key);
+        if let Ok(mut fp) = OpenOptions::new().create(true).append(true).open(path) {
+            for k in &newly {
+                let _ = writeln!(fp, "{k}");
+            }
+        }
+    }
+    lua_ffi::lua_pushnumber(l, newly.len() as f64);
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_current_sp_event(l: *mut LuaState) -> c_int {
+    let ev_id = lua_ffi::arg_i32(l, 1).unwrap_or(0);
+    memory::set_current_sp_event_id(ev_id);
+    0
+}
+
+unsafe extern "C" fn lua_ap_sync_rank_from_fans(l: *mut LuaState) -> c_int {
+    let rank = memory::sync_player_rank_from_fans();
+    lua_ffi::lua_pushnumber(l, rank as f64);
+    1
+}
+
+unsafe extern "C" fn lua_ap_apply_event_order(l: *mut LuaState) -> c_int {
+    let csv = lua_ffi::arg_string(l, 1).unwrap_or_default();
+    let ids: Vec<i32> = csv
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<i32>().ok())
+        .collect();
+    let ok = memory::apply_career_event_order(&ids);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_mod_unlocked(l: *mut LuaState) -> c_int {
+    let Some(id) = lua_ffi::arg_i32(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let unlocked = lua_ffi::arg_bool(l, 2).unwrap_or(false);
+    lua_ffi::lua_pushboolean(l, if memory::set_mod_unlocked(id, unlocked) { 1 } else { 0 });
+    1
+}
+
+unsafe fn register_all_globals(l: *mut LuaState) {
+    lua_ffi::register_global_fn(l, "BlurAP_Rebind", lua_ap_rebind);
     lua_ffi::register_global_fn(l, "BlurAP_Version", lua_ap_version);
     lua_ffi::register_global_fn(l, "BlurAP_Log", lua_ap_log);
     lua_ffi::register_global_fn(l, "BlurAP_Connect", lua_ap_connect);
@@ -324,8 +571,51 @@ pub unsafe extern "C" fn luaopen_archipelago_blur_ap(l: *mut LuaState) -> c_int 
     lua_ffi::register_global_fn(l, "BlurAP_SpeedBrakeTrap", lua_ap_speed_brake_trap);
     lua_ffi::register_global_fn(l, "BlurAP_ReverseNitroTrap", lua_ap_speed_brake_trap);
     lua_ffi::register_global_fn(l, "BlurAP_KeyPressed", lua_ap_key_pressed);
+    lua_ffi::register_global_fn(l, "BlurAP_GetProcessedIndex", lua_ap_get_processed_index);
+    lua_ffi::register_global_fn(l, "BlurAP_SetProcessedIndex", lua_ap_set_processed_index);
+    lua_ffi::register_global_fn(l, "BlurAP_ReadConfig", lua_ap_read_config);
+    lua_ffi::register_global_fn(l, "BlurAP_SaveConfig", lua_ap_save_config);
+    lua_ffi::register_global_fn(l, "BlurAP_IsCareerLoaded", lua_ap_is_career_loaded);
+    lua_ffi::register_global_fn(l, "BlurAP_SetTierUnlocked", lua_ap_set_tier_unlocked);
+    lua_ffi::register_global_fn(l, "BlurAP_SetBossUnlocked", lua_ap_set_boss_unlocked);
+    lua_ffi::register_global_fn(l, "BlurAP_IsBossDefeatedRaw", lua_ap_is_boss_defeated_raw);
+    lua_ffi::register_global_fn(l, "BlurAP_SetEventUnlocked", lua_ap_set_event_unlocked);
+    lua_ffi::register_global_fn(l, "BlurAP_SetVehicleUnlocked", lua_ap_set_vehicle_unlocked);
+    lua_ffi::register_global_fn(l, "BlurAP_SetModUnlocked", lua_ap_set_mod_unlocked);
+    lua_ffi::register_global_fn(l, "BlurAP_LoadFanDemands", lua_ap_load_fan_demands);
+    lua_ffi::register_global_fn(l, "BlurAP_PollNewFanDemands", lua_ap_poll_new_fan_demands);
+    lua_ffi::register_global_fn(l, "BlurAP_SetCurrentSpEvent", lua_ap_set_current_sp_event);
+    lua_ffi::register_global_fn(l, "BlurAP_SyncRankFromFans", lua_ap_sync_rank_from_fans);
+    lua_ffi::register_global_fn(l, "BlurAP_ApplyEventOrder", lua_ap_apply_event_order);
+}
 
-    file_log("[blur_ap.dll] Registered all 24 BlurAP_* Lua bindings successfully.");
+unsafe extern "C" fn lua_ap_rebind(l: *mut LuaState) -> c_int {
+    register_all_globals(l);
+    lua_ffi::lua_pushboolean(l, 1);
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn luaopen_archipelago_blur_ap(l: *mut LuaState) -> c_int {
+    let _ = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open("amax/log/apblur.log");
+    file_log(&format!(
+        "[blur_ap.dll] Initializing native module v{}...",
+        env!("CARGO_PKG_VERSION")
+    ));
+
+    let hooked = memory::install_hooks();
+    file_log(&format!(
+        "[blur_ap.dll] GivePerkToSlot & SpPerkMsg vtable hooks installed: {hooked}"
+    ));
+
+    register_all_globals(l);
+
+    let _ = ensure_config_file();
+    file_log("[blur_ap.dll] Registered all 41 BlurAP_* Lua bindings successfully.");
     lua_ffi::lua_pushboolean(l, 1);
     1
 }

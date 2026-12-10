@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import shutil
 
+from build_lua_catalog import build_lua_catalog
 from build_release import build_apworld
 from paths import REPO_ROOT, get_paths
 
@@ -31,6 +32,7 @@ def main() -> None:
     if args.apworld_only:
         return
 
+    build_lua_catalog()
     lua_src = REPO_ROOT / "game_mod" / "lua"
     if blur_dir.exists() and lua_src.exists():
         for src_file in sorted(lua_src.rglob("*")):

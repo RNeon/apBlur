@@ -75,6 +75,9 @@ class BlurWorld(World):
     location_name_to_id = LOCATION_NAME_TO_ID
 
     starter_car_name: str = ""
+    shuffled_event_ids: list[int]
+    event_tier_by_sp_id: dict[int, int]
+    tier_event_classes: dict[int, set[str]]
 
     def generate_early(self) -> None:
         if self.options.starter_car_class.value == 0:
@@ -83,6 +86,20 @@ class BlurWorld(World):
             candidates = [v.name for v in VEHICLE_ITEMS]
         self.starter_car_name = self.random.choice(candidates)
         self.multiworld.push_precollected(self.create_item(self.starter_car_name))
+
+        non_boss_events = [ev for ev in EVENTS if ev["kind"] != "boss"]
+        ordered_non_boss = list(non_boss_events)
+        if self.options.randomize_events:
+            self.random.shuffle(ordered_non_boss)
+
+        self.shuffled_event_ids = [ev["sp_event_id"] for ev in ordered_non_boss]
+        self.event_tier_by_sp_id = {}
+        self.tier_event_classes = {t: set() for t in range(1, 10)}
+        for idx, ev in enumerate(ordered_non_boss):
+            assigned_tier = (idx // 6) + 1
+            self.event_tier_by_sp_id[ev["sp_event_id"]] = assigned_tier
+            if ev["car_class"]:
+                self.tier_event_classes[assigned_tier].add(ev["car_class"])
 
     def create_item(self, name: str) -> BlurItem:
         data = ITEM_TABLE[name]
@@ -130,15 +147,17 @@ class BlurWorld(World):
 
         # Boss Demands require an eligible car in that tier + specific demand items
         if loc_data.category == "boss_demand":
-            tier_classes = {
-                ev["car_class"]
-                for ev in EVENTS
-                if ev["tier"] == loc_data.tier and ev["kind"] != "boss"
-            }
+            tier_classes = self.tier_event_classes.get(loc_data.tier) or {"D"}
+            if not all(self._has_car_for_class(state, cls) for cls in tier_classes) and loc_data.demand_kind in (
+                "finish-events",
+                "get-all-lights",
+                "win-all-events",
+            ):
+                return False
             if not any(self._has_car_for_class(state, cls) for cls in tier_classes):
                 return False
             if loc_data.demand_kind == "finish-in-different-car":
-                eligible_cars = [c for cls in tier_classes for c in CARS_BY_CLASS[cls]]
+                eligible_cars = list({c for cls in tier_classes for c in CARS_BY_CLASS[cls]})
                 if state.count_from_list(eligible_cars, self.player) < 4:
                     return False
             if loc_data.demand_kind == "use-powerups" and self.options.randomize_powerups:
@@ -155,6 +174,20 @@ class BlurWorld(World):
             if self.options.randomize_powerups and loc_data.demand_kind in DEMAND_REQUIRED_POWERUP:
                 req_item = DEMAND_REQUIRED_POWERUP[loc_data.demand_kind]
                 if not state.has(req_item, self.player):
+                    return False
+
+        # Fan Status Ranks & Track Fan Demands require cars in accessible tiers (+ power-ups for later demands)
+        if loc_data.category in ("fan_rank", "fan_demand"):
+            tier_classes = self.tier_event_classes.get(loc_data.tier) or {"D"}
+            if not any(self._has_car_for_class(state, cls) for cls in tier_classes):
+                return False
+            if (
+                loc_data.category == "fan_demand"
+                and self.options.randomize_powerups
+                and (loc_data.milestone_index or 1) > 3
+            ):
+                offensive = ("Power-up: Bolt", "Power-up: Shunt", "Power-up: Barge", "Power-up: Nitro", "Power-up: Mine")
+                if not state.has_any(offensive, self.player):
                     return False
 
         return True
@@ -180,7 +213,14 @@ class BlurWorld(World):
         for loc_data in LOCATION_TABLE.values():
             if loc_data.category == "boss_demand" and not self.options.include_boss_demands:
                 continue
-            reg = tier_regions[loc_data.tier]
+            if loc_data.category == "fan_rank" and not self.options.include_fan_ranks:
+                continue
+            if loc_data.category == "fan_demand" and not self.options.include_fan_demands:
+                continue
+            assigned_tier = loc_data.tier
+            if loc_data.sp_event_id is not None and loc_data.sp_event_id in self.event_tier_by_sp_id:
+                assigned_tier = self.event_tier_by_sp_id[loc_data.sp_event_id]
+            reg = tier_regions[assigned_tier]
             loc = BlurLocation(self.player, loc_data.name, loc_data.code, reg)
             loc.access_rule = lambda state, ld=loc_data: self._can_clear_location(state, ld)
             reg.locations.append(loc)
@@ -250,6 +290,9 @@ class BlurWorld(World):
             "randomize_powerups": bool(self.options.randomize_powerups.value),
             "randomize_item_slots": bool(self.options.randomize_item_slots.value),
             "include_boss_demands": bool(self.options.include_boss_demands.value),
+            "include_fan_ranks": bool(self.options.include_fan_ranks.value),
+            "include_fan_demands": bool(self.options.include_fan_demands.value),
             "starter_car": self.starter_car_name,
             "death_link": bool(self.options.death_link.value),
+            "event_order": list(self.shuffled_event_ids),
         }

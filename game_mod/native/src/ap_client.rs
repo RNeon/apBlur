@@ -4,6 +4,7 @@
 //! `mpsc` channels so network latency never stalls rendering or physics.
 
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::net::TcpStream;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -117,6 +118,8 @@ fn worker_loop(cmd_rx: Receiver<ClientCommand>, evt_tx: Sender<String>) {
     let mut active_ws: Option<WebSocket<MaybeTlsStream<TcpStream>>> = None;
     let mut pending_slot = String::new();
     let mut pending_password = String::new();
+    let mut current_seed = String::new();
+    let mut player_names: HashMap<i64, String> = HashMap::new();
 
     loop {
         while let Ok(cmd) = cmd_rx.try_recv() {
@@ -196,7 +199,15 @@ fn worker_loop(cmd_rx: Receiver<ClientCommand>, evt_tx: Sender<String>) {
         if let Some(ws) = active_ws.as_mut() {
             match ws.read() {
                 Ok(Message::Text(txt)) => {
-                    handle_ap_packet(ws, &txt, &pending_slot, &pending_password, &evt_tx);
+                    handle_ap_packet(
+                        ws,
+                        &txt,
+                        &pending_slot,
+                        &pending_password,
+                        &mut current_seed,
+                        &mut player_names,
+                        &evt_tx,
+                    );
                 }
                 Ok(Message::Ping(p)) => {
                     let _ = ws.send(Message::Pong(p));
@@ -228,6 +239,8 @@ fn handle_ap_packet(
     txt: &str,
     slot: &str,
     password: &str,
+    current_seed: &mut String,
+    player_names: &mut HashMap<i64, String>,
     evt_tx: &Sender<String>,
 ) {
     let Ok(packets) = serde_json::from_str::<Vec<Value>>(txt) else {
@@ -239,6 +252,12 @@ fn handle_ap_packet(
         };
         match cmd {
             "RoomInfo" => {
+                *current_seed = pkt
+                    .get("seed_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("local")
+                    .to_string();
+                player_names.clear();
                 let connect_pkt = json!([{
                     "cmd": "Connect",
                     "game": "Blur",
@@ -254,8 +273,76 @@ fn handle_ap_packet(
             }
             "Connected" => {
                 crate::file_log("[AP] Successfully authenticated with Archipelago server!");
-                let slot_data_str = pkt
-                    .get("slot_data")
+                player_names.clear();
+                if let Some(players) = pkt.get("players").and_then(Value::as_array) {
+                    for p in players {
+                        if let Some(pid) = p.get("slot").and_then(Value::as_i64) {
+                            let alias = p
+                                .get("alias")
+                                .and_then(Value::as_str)
+                                .or_else(|| p.get("name").and_then(Value::as_str))
+                                .unwrap_or("Player");
+                            player_names.insert(pid, alias.to_string());
+                        }
+                    }
+                }
+
+                let _ = evt_tx.send(format!(
+                    "ROOM\t{}\t{}",
+                    sanitize_field(current_seed),
+                    sanitize_field(slot)
+                ));
+
+                let sd = pkt.get("slot_data");
+                let lights_goal = sd
+                    .and_then(|v| v.get("lights_for_showdown"))
+                    .and_then(Value::as_i64)
+                    .unwrap_or(180);
+                let b_flag = |key: &str, default_val: bool| -> i32 {
+                    let b = sd
+                        .and_then(|v| v.get(key))
+                        .and_then(|v| v.as_bool().or_else(|| v.as_i64().map(|n| n != 0)))
+                        .unwrap_or(default_val);
+                    if b { 1 } else { 0 }
+                };
+                let rand_powerups = b_flag("randomize_powerups", true);
+                let rand_slots = b_flag("randomize_item_slots", true);
+                let inc_demands = b_flag("include_boss_demands", true);
+                let death_link = b_flag("death_link", false);
+                let rand_events = b_flag("randomize_events", false);
+                let inc_fan_ranks = b_flag("include_fan_ranks", true);
+                let inc_fan_demands = b_flag("include_fan_demands", true);
+                let starter_car = sd
+                    .and_then(|v| v.get("starter_car"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let event_order_csv = sd
+                    .and_then(|v| v.get("event_order"))
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_i64)
+                            .map(|n| n.to_string())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    })
+                    .unwrap_or_default();
+
+                if death_link == 0 {
+                    let upd = json!([{
+                        "cmd": "ConnectUpdate",
+                        "tags": ["AP"]
+                    }]);
+                    let _ = ws.send(Message::Text(upd.to_string()));
+                }
+
+                let _ = evt_tx.send(format!(
+                    "SLOT_CFG\t{lights_goal}\t{rand_powerups}\t{rand_slots}\t{inc_demands}\t{death_link}\t{rand_events}\t{}\t{inc_fan_ranks}\t{inc_fan_demands}\t{}",
+                    sanitize_field(starter_car),
+                    sanitize_field(&event_order_csv),
+                ));
+
+                let slot_data_str = sd
                     .map(Value::to_string)
                     .unwrap_or_else(|| "{}".to_string());
                 let _ = evt_tx.send(format!(
@@ -284,9 +371,16 @@ fn handle_ap_packet(
                     for (offset, item) in items.iter().enumerate() {
                         let item_id = item.get("item").and_then(Value::as_i64).unwrap_or(0);
                         let sender_slot = item.get("player").and_then(Value::as_i64).unwrap_or(0);
+                        let sender_name = player_names
+                            .get(&sender_slot)
+                            .cloned()
+                            .unwrap_or_else(|| format!("Player {sender_slot}"));
                         let flags = item.get("flags").and_then(Value::as_i64).unwrap_or(0);
                         let idx = start_idx + (offset as i64);
-                        let _ = evt_tx.send(format!("ITEM\t{idx}\t{item_id}\t{sender_slot}\t{flags}"));
+                        let _ = evt_tx.send(format!(
+                            "ITEM\t{idx}\t{item_id}\t{}\t{flags}",
+                            sanitize_field(&sender_name)
+                        ));
                     }
                 }
             }

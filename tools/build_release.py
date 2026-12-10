@@ -23,7 +23,11 @@ def build_apworld() -> Path:
     return apworld_path
 
 
+from build_lua_catalog import build_lua_catalog
+
+
 def build_mod_zip() -> Path:
+    build_lua_catalog()
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     mod_zip_path = DIST_DIR / "Blur_Archipelago_Mod.zip"
     lua_src = REPO_ROOT / "game_mod" / "lua"

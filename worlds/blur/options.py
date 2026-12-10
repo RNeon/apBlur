@@ -34,10 +34,16 @@ class IncludeBossDemands(Toggle):
     default = True
 
 
+class IncludeFanRanks(Toggle):
+    """Include reaching SinglePlayer Fan Status Ranks 2 through 25 (player level-ups) as 24 location checks."""
+    display_name = "Include Fan Status Ranks"
+    default = True
+
+
 class IncludeFanDemands(Toggle):
-    """Include mid-race Fan Demand milestones as extra location checks."""
-    display_name = "Include In-Race Fan Demands"
-    default = False
+    """Include mid-race Track Fan Demand completion milestones (1 through 30) as extra location checks."""
+    display_name = "Include Track Fan Demands"
+    default = True
 
 
 class StarterCarClass(Choice):
@@ -63,6 +69,7 @@ class BlurOptions(PerGameCommonOptions):
     randomize_powerups: RandomizePowerups
     randomize_item_slots: RandomizeItemSlots
     include_boss_demands: IncludeBossDemands
+    include_fan_ranks: IncludeFanRanks
     include_fan_demands: IncludeFanDemands
     starter_car_class: StarterCarClass
     trap_chance: TrapChance

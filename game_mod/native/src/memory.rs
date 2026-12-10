@@ -2,9 +2,11 @@
 //!
 //! All offsets are stored as RVAs relative to `GetModuleHandleA(NULL)` (default `0x00400000`).
 
+use std::collections::HashSet;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleA;
 use windows_sys::Win32::System::Memory::{VirtualProtect, PAGE_READWRITE};
 
@@ -51,6 +53,13 @@ const RVAS_VTABLE_PERK_INV_ON_INIT: [usize; 3] = [0x00A7_716C, 0x00AF_4D2C, 0x00
 /// `C_SpPerkInventory::OnMessage` vtable slot (`0x00AF_4D40`, points to `0x00463FA0`) for diagnostic event logging.
 const RVA_VTABLE_SP_PERK_INV_ON_MESSAGE: usize = 0x00AF_4D40;
 
+/// `C_HudFanDemand::OnMessage` vtable slot (`0x00AE_AEA4`, points to `0x00C76AE0`) — detects mid-race Track Fan Demand completions!
+const RVA_VTABLE_HUD_FAN_DEMAND_ON_MESSAGE: usize = 0x00AE_AEA4;
+const MSG_ID_FAN_DEMAND_END: u32 = 0xA219_3069;
+
+/// Static Career Tier/Event Definition container (`*(0x011C0874)`, `RVA 0x00DC_0874`) for shuffling the 54 non-boss events!
+const RVA_SP_TIER_DEFS_CONTAINER_PTR: usize = 0x00DC_0874;
+
 /// `C_PerkInventory::RemoveSlot(int slot_idx, int by_player, int arg3)` (`thiscall`).
 const RVA_FN_PERK_INV_REMOVE_SLOT: usize = 0x0007_3F30;
 
@@ -86,6 +95,15 @@ const RVA_DAMAGE_AMOUNT: usize = 0x00D2_AD28;
 const RVA_FN_APPLY_DAMAGE: usize = 0x0006_A080;
 const RVA_FN_REPAIR_DAMAGE: usize = 0x0006_A0F0;
 
+/// SinglePlayer Career Progression State (`*(0x012403AC)`) & binary-search Find-Or-Insert record helpers (`cdecl`):
+const RVA_SP_STATE_PTR: usize = 0x00E4_03AC;
+const RVA_FN_SP_COMPUTE_RANK_FROM_FANS: usize = 0x007F_D5C0; // cdecl(sp_state, fans_lo, fans_hi) -> i32 rank (1..25)
+const RVA_FN_SP_FIND_TIER_RECORD: usize = 0x007F_E9C0; // rec + 0x04: u8 (0 = locked, 1 = new, 2 = unlocked)
+const RVA_FN_SP_FIND_BOSS_RECORD: usize = 0x007F_EA00; // rec + 0x14: u8 unlocked, rec + 0x15: u8 defeated
+const RVA_FN_SP_FIND_EVENT_RECORD: usize = 0x007F_EA50; // rec + 0x14: u8 unlocked, rec + 0x15: u8 medal (0..3)
+const RVA_FN_SP_FIND_VEHICLE_RECORD: usize = 0x007F_EAA0; // rec + 0x04: u8 (0 = locked, 1 = new, 2 = unlocked)
+const RVA_FN_SP_FIND_MOD_RECORD: usize = 0x007F_EAE0; // rec + 0x04: u8 (0 = locked, 1 = new, 2 = unlocked)
+
 type FnGivePerkToSlot = unsafe extern "thiscall" fn(usize, i32, i32, i32, i32, i32) -> u8;
 type FnPerkInvOnInit = unsafe extern "thiscall" fn(usize) -> u8;
 type FnPerkInvOnMessage = unsafe extern "thiscall" fn(usize, usize) -> u8;
@@ -112,6 +130,10 @@ static ORIG_PERK_INV_ON_INIT: [AtomicUsize; 3] = [
     AtomicUsize::new(0),
 ];
 static ORIG_SP_PERK_INV_ON_MESSAGE: AtomicUsize = AtomicUsize::new(0);
+static ORIG_HUD_FAN_DEMAND_ON_MESSAGE: AtomicUsize = AtomicUsize::new(0);
+static CURRENT_ACTIVE_SP_EVENT_ID: AtomicI32 = AtomicI32::new(0);
+static COMPLETED_UNIQUE_FAN_DEMANDS: OnceLock<Mutex<(HashSet<String>, Vec<String>)>> = OnceLock::new();
+static VANILLA_NON_BOSS_EVENT_DEF_PTRS: Mutex<Option<Vec<(i32, usize)>>> = Mutex::new(None);
 static PROBE_LOG_COUNT: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Debug, Clone, Copy)]
@@ -354,8 +376,109 @@ pub fn install_hooks() -> bool {
         {
             ORIG_SP_PERK_INV_ON_MESSAGE.store(orig_msg, Ordering::Relaxed);
         }
+
+        let new_fd_msg = hooked_hud_fan_demand_on_message as *const () as usize;
+        if let Some(orig_fd_msg) = patch_vtable_slot(
+            (base + RVA_VTABLE_HUD_FAN_DEMAND_ON_MESSAGE) as *mut usize,
+            new_fd_msg,
+        ) {
+            ORIG_HUD_FAN_DEMAND_ON_MESSAGE.store(orig_fd_msg, Ordering::Relaxed);
+        }
     }
     true
+}
+
+fn fan_demand_tracker() -> &'static Mutex<(HashSet<String>, Vec<String>)> {
+    COMPLETED_UNIQUE_FAN_DEMANDS.get_or_init(|| Mutex::new((HashSet::new(), Vec::new())))
+}
+
+pub fn set_current_sp_event_id(sp_event_id: i32) {
+    CURRENT_ACTIVE_SP_EVENT_ID.store(sp_event_id, Ordering::Relaxed);
+}
+
+pub fn reset_completed_fan_demands(initial_keys: Vec<String>) -> usize {
+    if let Ok(mut guard) = fan_demand_tracker().lock() {
+        guard.0.clear();
+        guard.1.clear();
+        for k in initial_keys {
+            let trimmed = k.trim();
+            if !trimmed.is_empty() {
+                guard.0.insert(trimmed.to_string());
+            }
+        }
+        return guard.0.len();
+    }
+    0
+}
+
+pub fn drain_new_fan_demands() -> Vec<String> {
+    if let Ok(mut guard) = fan_demand_tracker().lock() {
+        return std::mem::take(&mut guard.1);
+    }
+    Vec::new()
+}
+
+/// FNV-1a 32-bit hash of the localized UTF-16LE Fan Demand title buffer at `msg_ptr + 0x34` (`128` `u16` max).
+unsafe fn hash_fan_demand_utf16_title(msg_ptr: usize) -> u32 {
+    let mut hash: u32 = 0x811C_9DC5;
+    let buf = (msg_ptr + 0x34) as *const u16;
+    for i in 0..128usize {
+        let ch = ptr::read_volatile(buf.add(i));
+        if ch == 0 {
+            break;
+        }
+        hash ^= (ch & 0xFF) as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+        hash ^= (ch >> 8) as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+/// Intercepts `C_HudFanDemand::OnMessage` (`0x00C76AE0`) to detect whenever the player completes
+/// a UNIQUE in-race Track Fan Demand (`msg_id == 0xA2193069`, `result == -1` win, `is_fan_run == 0`)!
+/// Keyed by `(active_sp_event_id, demand_title_fnv1a, bonus_fans)` so repeating the exact same demand
+/// on the same event never awards duplicate checks!
+unsafe extern "thiscall" fn hooked_hud_fan_demand_on_message(
+    this_hud_fd: usize,
+    msg_ptr: usize,
+) -> u8 {
+    let orig_addr = ORIG_HUD_FAN_DEMAND_ON_MESSAGE.load(Ordering::Relaxed);
+    let orig_fn: FnPerkInvOnMessage = std::mem::transmute(orig_addr);
+
+    if this_hud_fd != 0 && msg_ptr != 0 {
+        let active_byte = *((this_hud_fd - 0x0C) as *const u8);
+        let msg_id = *(msg_ptr as *const u32);
+        if active_byte != 0 && msg_id == MSG_ID_FAN_DEMAND_END {
+            let hud_base = this_hud_fd - 0x150;
+            let expected_slot = *((hud_base + 0x188) as *const i8) as i32;
+            let msg_slot = *((msg_ptr + 0x140) as *const u8) as i32;
+            let result_state = *((msg_ptr + 0x138) as *const i32);
+            let is_fan_run = *((msg_ptr + 0x141) as *const u8);
+            if msg_slot == expected_slot && result_state == -1 && is_fan_run == 0 {
+                let sp_ev_id = CURRENT_ACTIVE_SP_EVENT_ID.load(Ordering::Relaxed);
+                let title_hash = hash_fan_demand_utf16_title(msg_ptr);
+                let reward_fans = *((msg_ptr + 0x13C) as *const i32);
+                let unique_key = format!("{sp_ev_id}:{title_hash:08X}:{reward_fans}");
+
+                if let Ok(mut guard) = fan_demand_tracker().lock() {
+                    if guard.0.insert(unique_key.clone()) {
+                        guard.1.push(unique_key.clone());
+                        let total = guard.0.len();
+                        crate::file_log(&format!(
+                            "[FanDemand] NEW unique Track Fan Demand '{unique_key}' completed! (unique total -> {total})"
+                        ));
+                    } else {
+                        crate::file_log(&format!(
+                            "[FanDemand] Ignored already-completed Track Fan Demand '{unique_key}'."
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    orig_fn(this_hud_fd, msg_ptr)
 }
 
 pub fn set_player_vehicle_idx(idx_0based: i32) {
@@ -843,4 +966,240 @@ pub fn repair_vehicle_damage(vehicle_idx_0based: i32, repair_points: i32) -> boo
         action();
     }
     true
+}
+
+fn get_sp_state_ptr() -> Option<usize> {
+    let base = exe_base();
+    if base == 0 {
+        return None;
+    }
+    unsafe {
+        let ptr = *((base + RVA_SP_STATE_PTR) as *const usize);
+        if ptr == 0 {
+            None
+        } else {
+            Some(ptr)
+        }
+    }
+}
+
+pub fn is_career_loaded() -> bool {
+    get_sp_state_ptr().is_some()
+}
+
+/// Recomputes and writes `sp_state[+0x00]` (`player_rank`, `1..25`) from `sp_state[+0x08..+0x0C]` (`i64 total_fans`)
+/// using Blur's native `ComputeRankFromFans` (`0x00BFD5C0`). Since `apBlur` intercepts `SinglePlayer.ProcessUnlocks`,
+/// `sp_state[+0x00]` would otherwise remain stale at an old rank, causing `GameInfo().rankProgress` (`0x00C074C0`)
+/// to exceed `1.0` and overflow the top-right Fan Status bar!
+pub fn sync_player_rank_from_fans() -> i32 {
+    let Some(sp_state) = get_sp_state_ptr() else {
+        return 0;
+    };
+    unsafe {
+        let fans_lo = ptr::read_volatile((sp_state + 0x08) as *const u32);
+        let fans_hi = ptr::read_volatile((sp_state + 0x0C) as *const i32);
+        let compute_rank: unsafe extern "C" fn(usize, u32, i32) -> i32 =
+            std::mem::transmute(exe_base() + RVA_FN_SP_COMPUTE_RANK_FROM_FANS);
+        let computed = compute_rank(sp_state, fans_lo, fans_hi);
+        if computed >= 1 {
+            let cur = ptr::read_volatile(sp_state as *const i32);
+            if cur != computed {
+                ptr::write_volatile(sp_state as *mut i32, computed);
+            }
+        }
+        computed
+    }
+}
+
+unsafe fn set_u8_unlock_state_012(finder_rva: usize, record_id: i32, unlocked: bool) -> bool {
+    let Some(sp_state) = get_sp_state_ptr() else {
+        return false;
+    };
+    let finder: unsafe extern "C" fn(usize, i32) -> usize =
+        std::mem::transmute(exe_base() + finder_rva);
+    let rec = finder(sp_state, record_id);
+    if rec == 0 {
+        return false;
+    }
+    let field = (rec + 0x04) as *mut u8;
+    let cur = ptr::read_volatile(field);
+    if unlocked {
+        if cur == 0 {
+            ptr::write_volatile(field, 2);
+        }
+    } else if cur != 0 {
+        ptr::write_volatile(field, 0);
+    }
+    true
+}
+
+unsafe fn set_u8_unlock_flag_14(finder_rva: usize, record_id: i32, unlocked: bool) -> bool {
+    let Some(sp_state) = get_sp_state_ptr() else {
+        return false;
+    };
+    let finder: unsafe extern "C" fn(usize, i32) -> usize =
+        std::mem::transmute(exe_base() + finder_rva);
+    let rec = finder(sp_state, record_id);
+    if rec == 0 {
+        return false;
+    }
+    let field = (rec + 0x14) as *mut u8;
+    let target = if unlocked { 1u8 } else { 0u8 };
+    if ptr::read_volatile(field) != target {
+        ptr::write_volatile(field, target);
+    }
+    true
+}
+
+pub fn set_tier_unlocked(tier_id: i32, unlocked: bool) -> bool {
+    unsafe { set_u8_unlock_state_012(RVA_FN_SP_FIND_TIER_RECORD, tier_id, unlocked) }
+}
+
+pub fn set_vehicle_unlocked(vehicle_id: i32, unlocked: bool) -> bool {
+    unsafe { set_u8_unlock_state_012(RVA_FN_SP_FIND_VEHICLE_RECORD, vehicle_id, unlocked) }
+}
+
+pub fn set_mod_unlocked(mod_id: i32, unlocked: bool) -> bool {
+    unsafe { set_u8_unlock_state_012(RVA_FN_SP_FIND_MOD_RECORD, mod_id, unlocked) }
+}
+
+pub fn set_boss_unlocked(boss_id: i32, unlocked: bool) -> bool {
+    unsafe { set_u8_unlock_flag_14(RVA_FN_SP_FIND_BOSS_RECORD, boss_id, unlocked) }
+}
+
+pub fn set_event_unlocked(sp_event_id: i32, unlocked: bool) -> bool {
+    unsafe { set_u8_unlock_flag_14(RVA_FN_SP_FIND_EVENT_RECORD, sp_event_id, unlocked) }
+}
+
+/// Reads `BossRecord[+0x15]` (`defeated`) directly so boss victory detection works even if `BossRecord[+0x14]` was locked!
+pub fn is_boss_defeated_raw(boss_id: i32) -> bool {
+    let Some(sp_state) = get_sp_state_ptr() else {
+        return false;
+    };
+    unsafe {
+        let finder: unsafe extern "C" fn(usize, i32) -> usize =
+            std::mem::transmute(exe_base() + RVA_FN_SP_FIND_BOSS_RECORD);
+        let rec = finder(sp_state, boss_id);
+        if rec == 0 {
+            false
+        } else {
+            ptr::read_volatile((rec + 0x15) as *const u8) != 0
+        }
+    }
+}
+
+/// Permutes (or restores when `ordered_sp_event_ids` is empty) the 54 non-boss `C_SpEventDef*` pointers
+/// across the 9 Career Tiers inside `*(0x011C0874)` (`RVA 0x00DC_0874`), updating each `C_SpEventDef`'s
+/// `slot_idx` (`+0x04`) and `parent_tier_ptr` (`+0x08`) so UI cards, track previews, restrictions,
+/// race launches, and post-race completion all use the shuffled events natively!
+pub fn apply_career_event_order(ordered_sp_event_ids: &[i32]) -> bool {
+    let base = exe_base();
+    if base == 0 {
+        return false;
+    }
+    unsafe {
+        let mgr_ptr = *((base + RVA_SP_TIER_DEFS_CONTAINER_PTR) as *const usize);
+        if mgr_ptr == 0 {
+            return false;
+        }
+        let tiers_vec_ptr = *(mgr_ptr as *const usize);
+        if tiers_vec_ptr == 0 {
+            return false;
+        }
+        let tiers_arr = *(tiers_vec_ptr as *const usize);
+        let tier_count = *((tiers_vec_ptr + 0x04) as *const i32);
+        if tiers_arr == 0 || tier_count < 9 {
+            return false;
+        }
+
+        let Ok(mut cache_guard) = VANILLA_NON_BOSS_EVENT_DEF_PTRS.lock() else {
+            return false;
+        };
+
+        // Snapshot vanilla 54 (sp_event_id, C_SpEventDef*) pairs on first call
+        if cache_guard.is_none() {
+            let mut snapshot = Vec::with_capacity(54);
+            for t_idx in 0..9usize {
+                let tier_def = *((tiers_arr + t_idx * 4) as *const usize);
+                if tier_def == 0 {
+                    return false;
+                }
+                let ev_arr = *((tier_def + 0x0C) as *const usize);
+                let ev_cnt = *((tier_def + 0x10) as *const i32);
+                if ev_arr == 0 || ev_cnt <= 0 {
+                    return false;
+                }
+                for s_idx in 0..(ev_cnt as usize) {
+                    let ev_def = *((ev_arr + s_idx * 4) as *const usize);
+                    if ev_def == 0 {
+                        continue;
+                    }
+                    let kind = *(ev_def as *const i32);
+                    if kind != 4 {
+                        let sp_id = *((ev_def + 0x0C) as *const i32);
+                        snapshot.push((sp_id, ev_def));
+                    }
+                }
+            }
+            if snapshot.len() != 54 {
+                crate::file_log(&format!(
+                    "[EventShuffle] Unexpected non-boss event count in TierDefs: {}",
+                    snapshot.len()
+                ));
+                return false;
+            }
+            *cache_guard = Some(snapshot);
+        }
+
+        let vanilla = cache_guard.as_ref().unwrap();
+        let target_ptrs: Vec<usize> = if ordered_sp_event_ids.len() == 54 {
+            let mut resolved = Vec::with_capacity(54);
+            for &want_id in ordered_sp_event_ids {
+                if let Some(&(_, ptr_val)) = vanilla.iter().find(|&&(id, _)| id == want_id) {
+                    resolved.push(ptr_val);
+                } else {
+                    crate::file_log(&format!(
+                        "[EventShuffle] Unknown sp_event_id {want_id} in event_order; falling back to vanilla."
+                    ));
+                    resolved.clear();
+                    break;
+                }
+            }
+            if resolved.len() == 54 {
+                resolved
+            } else {
+                vanilla.iter().map(|&(_, p)| p).collect()
+            }
+        } else {
+            vanilla.iter().map(|&(_, p)| p).collect()
+        };
+
+        let mut cursor = 0usize;
+        for t_idx in 0..9usize {
+            let tier_def = *((tiers_arr + t_idx * 4) as *const usize);
+            let ev_arr = *((tier_def + 0x0C) as *const usize);
+            let ev_cnt = *((tier_def + 0x10) as *const i32);
+            for s_idx in 0..(ev_cnt as usize) {
+                let slot_ptr = (ev_arr + s_idx * 4) as *mut usize;
+                let cur_ev_def = *slot_ptr;
+                if cur_ev_def == 0 {
+                    continue;
+                }
+                let kind = *(cur_ev_def as *const i32);
+                if kind != 4 && cursor < target_ptrs.len() {
+                    let new_ev_def = target_ptrs[cursor];
+                    cursor += 1;
+                    ptr::write_volatile(slot_ptr, new_ev_def);
+                    ptr::write_volatile((new_ev_def + 0x04) as *mut i32, s_idx as i32);
+                    ptr::write_volatile((new_ev_def + 0x08) as *mut usize, tier_def);
+                }
+            }
+        }
+
+        crate::file_log(&format!(
+            "[EventShuffle] Applied Career event layout ({cursor} non-boss slots, shuffled={})",
+            ordered_sp_event_ids.len() == 54
+        ));
+        cursor == 54
+    }
 }

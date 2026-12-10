@@ -23,6 +23,7 @@ class BlurLocationData:
     car_class: str | None = None
     car_list: tuple[int, ...] = ()
     demand_kind: str | None = None
+    milestone_index: int | None = None
 
 
 KIND_LABELS: dict[str, str] = {
@@ -127,6 +128,32 @@ def build_locations() -> list[BlurLocationData]:
                     demand_kind=d_kind,
                 )
             )
+
+    # Player Fan Status Ranks 2..25 (24 checks across Series 1..9)
+    for rank in range(2, 26):
+        approx_tier = min(9, max(1, ((rank - 2) * 9) // 24 + 1))
+        locs.append(
+            BlurLocationData(
+                code=BASE_LOC_ID + 600 + rank,
+                name=f"Career - Fan Status Rank {rank}",
+                tier=approx_tier,
+                category="fan_rank",
+                milestone_index=rank,
+            )
+        )
+
+    # Mid-Race Track Fan Demand Milestones 1..30 (30 checks across Series 1..9)
+    for fd_num in range(1, 31):
+        approx_tier = min(9, max(1, ((fd_num - 1) * 9) // 30 + 1))
+        locs.append(
+            BlurLocationData(
+                code=BASE_LOC_ID + 700 + fd_num,
+                name=f"Career - Track Fan Demand #{fd_num}",
+                tier=approx_tier,
+                category="fan_demand",
+                milestone_index=fd_num,
+            )
+        )
 
     return locs
 
