@@ -15,7 +15,7 @@ Integración y randomizer multiworld del videojuego **Blur (PC, v1.2)** para **[
   - Luces 1 a 5 de cada evento, **Objetivo de Fans** (*Fan Par*) y **Carrera de Fans** (*Fan Run*).
   - Las **Exigencias de Enfrentamiento** (*Boss Demands*) de cada serie y las victorias en duelos **Uno contra uno**.
 - **Trampas, DeathLink y Avisos en el HUD:**
-  - Efectos adversos en tiempo real durante la carrera (*Freno de Nitro inverso, Campo de Rayo, Explosión de Mina y Daño Crítico 1-Hit*), además de soporte bidireccional para **DeathLink**.
+  - Efectos adversos en tiempo real durante la carrera (*Speed Brake, Campo de Rayo, Mina Sorpresa, Phantom Ram y Daño Crítico 1-Hit*), además de soporte bidireccional para **DeathLink**.
   - Notificaciones visuales integradas de forma nativa en el HUD de *Blur* al enviar o recibir objetos.
 
 ## Estructura Técnica
@@ -44,7 +44,7 @@ apBlur/
 - **Goal:** Collect enough **Lights** from the multiworld item pool to unlock and win the final **One-on-One** event in *The Showdown*.
 - **Randomized Progression:** Career Series unlocks via a multiworld Light pool, individual vehicle unlocks, randomized race power-ups, progressive inventory slots (1 to 3), boss passes, and boss mods.
 - **Locations:** Primary Event Lights (1–5), Fan Par, Fan Run, Boss Demands, and Rival One-on-One victories.
-- **In-Game Integration:** Real-time HUD notification banners, in-race traps (Reverse Nitro Brake, Shock Field, Mine Blast, Critical 1-Hit HP), and bidirectional **DeathLink**.
+- **In-Game Integration:** Real-time HUD notification banners, in-race traps (Speed Brake, Shock Field, Mine Blast, Phantom Ram, Critical 1-Hit HP), and bidirectional **DeathLink**.
 
 Setup guides (work in progress, finalized prior to v1.0 release):
 - Español: [worlds/blur/docs/setup_es.md](worlds/blur/docs/setup_es.md)

@@ -21,6 +21,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up 32-bit Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: i686-pc-windows-msvc
+
+      - name: Compile native blur_ap.dll
+        run: cargo build --release --target i686-pc-windows-msvc --manifest-path game_mod/native/Cargo.toml
+
       - name: Build blur.apworld and mod zip
         run: python tools/build_release.py
 

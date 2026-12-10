@@ -61,10 +61,11 @@ STATIC_ITEMS: list[BlurItemData] = [
 
     # Filler & Traps
     BlurItemData(BASE_ID + 500, "Fan Bonus (+500 Fans)", ItemClassification.filler, "filler"),
-    BlurItemData(BASE_ID + 600, "Trap: Reverse Nitro Brake", ItemClassification.trap, "trap"),
+    BlurItemData(BASE_ID + 600, "Trap: Speed Brake", ItemClassification.trap, "trap"),
     BlurItemData(BASE_ID + 601, "Trap: Shock Field", ItemClassification.trap, "trap"),
     BlurItemData(BASE_ID + 602, "Trap: Mine Blast", ItemClassification.trap, "trap"),
     BlurItemData(BASE_ID + 603, "Trap: Critical 1-Hit HP", ItemClassification.trap, "trap"),
+    BlurItemData(BASE_ID + 604, "Trap: Phantom Ram", ItemClassification.trap, "trap"),
 ]
 
 VEHICLE_ITEMS: list[BlurItemData] = [

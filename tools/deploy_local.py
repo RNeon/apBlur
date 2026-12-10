@@ -42,6 +42,21 @@ def main() -> None:
             shutil.copy2(src_file, dst_file)
             print(f"[OK] Deployed mod file -> {dst_file}")
 
+    native_dll = (
+        REPO_ROOT
+        / "game_mod"
+        / "native"
+        / "target"
+        / "i686-pc-windows-msvc"
+        / "release"
+        / "blur_ap.dll"
+    )
+    if blur_dir.exists() and native_dll.exists():
+        dst_dll = blur_dir / "amax" / "plugins" / "archipelago" / "blur_ap.dll"
+        dst_dll.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(native_dll, dst_dll)
+        print(f"[OK] Deployed native DLL -> {dst_dll}")
+
 
 if __name__ == "__main__":
     main()
