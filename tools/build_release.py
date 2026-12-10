@@ -31,8 +31,13 @@ def build_mod_zip() -> Path:
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     mod_zip_path = DIST_DIR / "Blur_Archipelago_Mod.zip"
     lua_src = REPO_ROOT / "game_mod" / "lua"
+    installer_src = REPO_ROOT / "game_mod" / "installer"
 
     with zipfile.ZipFile(mod_zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        if installer_src.exists():
+            for bat_path in sorted(installer_src.glob("*.bat")):
+                zf.write(bat_path, bat_path.name)
+
         if lua_src.exists():
             for file_path in sorted(lua_src.rglob("*")):
                 if file_path.is_dir():

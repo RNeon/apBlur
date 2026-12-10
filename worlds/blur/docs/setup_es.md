@@ -1,86 +1,95 @@
 # Guía de Instalación y Uso de Blur para Archipelago
 
-Esta guía explica paso a paso cómo configurar **Blur (PC, Parche 1.2)** para jugar una sesión multiworld de **[Archipelago](https://archipelago.gg/)** usando **apBlur**.
+Esta guía explica paso a paso cómo instalar y conectar **Blur (PC, Parche 1.2)** a una sesión multiworld de **[Archipelago](https://archipelago.gg/)** usando **apBlur**.
 
 ---
 
 ## 1. Requisitos Previos
 
 - **Blur para PC (Parche 1.2 / ejecutable sin DRM):**
-  - El módulo nativo `blur_ap.dll` está calibrado para el binario oficial de PC v1.2 (`Blur.exe` de `13,738,496` bytes).
-  - Se recomienda utilizar un perfil o guardado limpio para cada multiworld (o respaldar tu carpeta de guardado original antes de iniciar).
-- **Archipelago `0.6.6` o superior** instalado en tu equipo (solo necesario para generar partidas, alojar un servidor local o abrir el *Text Client*).
-- Los dos archivos de la sección **[Releases](../../releases)** de este repositorio:
-  1. `blur.apworld`
-  2. `Blur_Archipelago_Mod.zip`
-- Los archivos base del cargador Lua offline de **Amax-Emu** (`amax_client_files.zip` desde [Amax-Emu/amax_emu_files](https://github.com/Amax-Emu/amax_emu_files)).
+  - El módulo nativo `blur_ap.dll` está calibrado para el ejecutable oficial de PC v1.2 (`Blur.exe`, `13,738,496` bytes).
+  - Se recomienda iniciar con un perfil o guardado limpio del modo Un Jugador (haz una copia de seguridad de tu guardado original si deseas conservarlo).
+- **Archipelago `0.6.6` o superior** instalado en tu equipo (para generar partidas, alojar un servidor local o abrir el *Text Client*).
+- Los dos paquetes de la página **[Releases](../../releases)** de este repositorio:
+  1. **`blur.apworld`**
+  2. **`Blur_Archipelago_Mod.zip`**
 
 ---
 
 ## 2. Instalar el APWorld y Generar tu Configuración (YAML)
 
 1. Copia `blur.apworld` dentro de la carpeta `custom_worlds` de tu instalación de Archipelago (por ejemplo, `C:\ProgramData\Archipelago\custom_worlds\blur.apworld`).
-2. Abre **Archipelago Launcher** y haz clic en **Generate Template Settings**.
-3. Se abrirá la carpeta `Players/Templates`. Copia `Blur.yaml` a tu carpeta `Players/`, cámbiale el nombre y edita tus preferencias:
-   - `name`: Tu alias de jugador en el multiworld (por ejemplo, `Neon`).
-   - `lights_for_showdown`: Cantidad de Luces recibidas necesarias para desbloquear el duelo final Uno contra Uno de la Serie 9 (*The Showdown*). Las Series 2 a 9 se desbloquean de forma escalonada proporcional a esta meta.
-   - `randomize_events`: Mezcla las 54 pruebas estándar entre las 9 series del modo Un Jugador (manteniendo fijo el duelo de jefe de cada serie).
-   - `randomize_powerups`: Añade los 8 potenciadores de pista al pool de objetos del multiworld (inicias sin poder recoger potenciadores bloqueados hasta recibirlos).
-   - `randomize_item_slots`: Inicias con **1 slot** de inventario en carrera y desbloqueas hasta **3 slots** mediante `Progressive Item Slot`.
-   - `include_boss_demands`: Activa las 36 Exigencias de Enfrentamiento (4 por serie) como ubicaciones (*checks*).
-   - `include_fan_ranks`: Activa los niveles de Estatus de Fans del jugador (Rangos 2 al 25) como 24 ubicaciones adicionales.
-   - `include_fan_demands`: Activa hasta 30 hitos por completar Exigencias de Fans únicas dentro de las pistas.
-   - `starter_car_class`: Define si tu vehículo inicial preasignado se elige entre Clase D (`class_d`) o cualquier clase (`any_class`).
-   - `trap_chance`: Porcentaje de objetos de relleno reemplazados por trampas en carrera.
-   - `death_link`: Sincroniza destrucciones del vehículo con el resto de jugadores con DeathLink activo.
+2. Abre **Archipelago Launcher** y selecciona **Generate Template Settings**.
+3. Copia `Blur.yaml` desde `Players/Templates` hacia tu carpeta `Players/`, cámbiale el nombre y ajusta tus opciones:
+   - `name`: Tu alias en el multiworld (por ejemplo, `Neon`).
+   - `lights_for_showdown`: Cantidad de Luces recibidas para desbloquear el duelo final Uno contra Uno de la Serie 9 (*The Showdown*). Las Series 2 a 9 se desbloquean progresivamente en proporción a este número.
+   - `randomize_events`: Mezcla las 54 pruebas estándar entre las 9 series del modo Carrera (manteniendo fijo el jefe de cada serie).
+   - `randomize_powerups`: Añade los 8 potenciadores de carrera al pool del multiworld.
+   - `randomize_item_slots`: Inicias con **1 slot** de inventario activo y desbloqueas hasta **3 slots** mediante `Progressive Item Slot`.
+   - `include_boss_demands`: Añade las 36 Exigencias de Enfrentamiento (4 por serie) como ubicaciones (*checks*).
+   - `include_fan_ranks`: Añade los niveles de Estatus de Fans del jugador (Rangos 2 al 25) como 24 ubicaciones.
+   - `include_fan_demands`: Añade hasta 30 ubicaciones por completar Exigencias de Fans únicas en las pistas.
+   - `starter_car_class`: Elige si tu auto inicial preasignado es de Clase D (`class_d`) o de cualquier clase (`any_class`).
+   - `trap_chance`: Probabilidad porcentual de reemplazar objetos de relleno por trampas en carrera.
+   - `death_link`: Sincroniza destrucciones del vehículo con otros jugadores que usen DeathLink.
 
 ---
 
-## 3. Instalar el Cargador Lua y el Mod en la Carpeta de Blur
+## 3. Instalar el Mod en la Carpeta de Blur (2 Pasos)
 
-### Opción A — Instalación automática (si clonaste este repositorio con Python 3.10+)
+1. **Extrae todo el contenido de `Blur_Archipelago_Mod.zip`** directamente en la carpeta raíz del juego (donde se encuentra `Blur.exe`).
+2. **Haz doble clic en `Install_apBlur.bat`**.
+   - El script descargará automáticamente desde el repositorio oficial de **Amax-Emu** únicamente los 7 archivos necesarios del cargador Lua offline (`d3d9.dll`, `lua5.1.dll`, `lua_hooks.asi`, `init.luac`, `init.lua`, `loader.lua` y `fps.lua`) y creará `amax\plugins\archipelago\connection.cfg` si aún no existe.
 
-Ejecuta desde la raíz del repositorio (ajustando la ruta si tu instalación de Blur está en otra carpeta):
+> **Transparencia total — Código fuente de `Install_apBlur.bat`:**  
+> Puedes abrir `Install_apBlur.bat` con cualquier editor de texto antes de ejecutarlo. Este es exactamente el código que corre:
 
-```powershell
-$env:BLUR_PATH = "D:\Ruta\A\Tu\Blur"
-python tools/setup_loader.py --install
+```bat
+@echo off
+setlocal
+cd /d "%~dp0"
+
+if not exist "Blur.exe" (
+    echo [ERROR] No se encontro Blur.exe en esta carpeta!
+    pause
+    exit /b 1
+)
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$ErrorActionPreference = 'Stop';" ^
+    "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;" ^
+    "$url = 'https://raw.githubusercontent.com/Amax-Emu/amax_emu_files/main/amax_client_files.zip';" ^
+    "$tmpZip = Join-Path $env:TEMP 'apblur_amax_loader.zip';" ^
+    "$tmpDir = Join-Path $env:TEMP 'apblur_amax_extracted';" ^
+    "Invoke-WebRequest -Uri $url -OutFile $tmpZip -UseBasicParsing;" ^
+    "if (Test-Path $tmpDir) { Remove-Item -Recurse -Force $tmpDir };" ^
+    "Expand-Archive -Path $tmpZip -DestinationPath $tmpDir -Force;" ^
+    "$files = @('d3d9.dll','lua5.1.dll','amax/dlls/lua_hooks.asi','amax/init.luac','amax/init.lua','amax/loader.lua','amax/plugins/fps/fps.lua');" ^
+    "foreach ($f in $files) {" ^
+    "    $src = Join-Path $tmpDir ($f -replace '/','\');" ^
+    "    $dst = Join-Path (Get-Location) ($f -replace '/','\');" ^
+    "    $parent = Split-Path -Parent $dst;" ^
+    "    if (!(Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null };" ^
+    "    Copy-Item -Path $src -Destination $dst -Force;" ^
+    "};" ^
+    "Remove-Item -Force $tmpZip -ErrorAction SilentlyContinue;" ^
+    "Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue;"
 ```
 
-Después extrae `Blur_Archipelago_Mod.zip` directamente en la carpeta raíz donde está `Blur.exe` (sobrescribiendo `amax/plugins/plugins.lua` cuando Windows lo pregunte).
-
-### Opción B — Instalación manual (sin Python)
-
-1. Desde `amax_client_files.zip` de **Amax-Emu**, copia únicamente los archivos del cargador Lua offline en la raíz donde está `Blur.exe`:
-   - `d3d9.dll`
-   - `lua5.1.dll`
-   - `amax/dlls/lua_hooks.asi`
-   - `amax/init.luac`
-   - `amax/init.lua`
-   - `amax/loader.lua`
-   - `amax/plugins/fps/fps.lua`
-2. Extrae todo el contenido de **`Blur_Archipelago_Mod.zip`** en esa misma carpeta raíz de `Blur` y confirma reemplazar `amax/plugins/plugins.lua`.
-3. Verifica que exista la estructura:
-   - `amax/plugins/plugins.lua`
-   - `amax/plugins/archipelago/init.lua`
-   - `amax/plugins/archipelago/hud_banner.lua`
-   - `amax/plugins/archipelago/catalog.lua`
-   - `amax/plugins/archipelago/blur_ap.dll`
+*(Si prefieres no ejecutar el `.bat`, basta con descargar `amax_client_files.zip` desde [Amax-Emu/amax_emu_files](https://github.com/Amax-Emu/amax_emu_files), copiar esos mismos 7 archivos junto a `Blur.exe` y asegurarte de no sobrescribir `amax/plugins/plugins.lua` de `Blur_Archipelago_Mod.zip`).*
 
 ---
 
 ## 4. Conectarse al Servidor de Archipelago
 
-**apBlur** incluye su propio cliente WebSocket nativo dentro de `blur_ap.dll` (soporta `ws://` local y `wss://` para salas de `archipelago.gg`), por lo que no necesitas un programa puente externo. Tienes **dos formas** de conectarte:
+**apBlur** integra su propio cliente WebSocket nativo dentro de `blur_ap.dll` (`ws://` local y `wss://` para `archipelago.gg`), sin requerir clientes puente externos. Tienes **dos métodos**:
 
 ### Método 1 — Archivo `connection.cfg` + Tecla `F4`
 
-Al iniciar el juego por primera vez (o creándolo manualmente), se genera el archivo:
-
-`amax/plugins/archipelago/connection.cfg`
+Edita `amax/plugins/archipelago/connection.cfg` con el Bloc de notas:
 
 ```ini
-# apBlur — Archipelago Connection Config
+# apBlur - Archipelago Connection Config
 server=archipelago.gg:38281
 slot=Neon
 password=
@@ -88,33 +97,23 @@ auto_connect=1
 debug_hotkeys=0
 ```
 
-- Con `auto_connect=1`, *Blur* se conectará automáticamente al entrar al menú principal o pantalla de inicio.
-- Si cambias el puerto o servidor con el juego abierto, guarda `connection.cfg` y presiona **`F4`** dentro del juego para reconectar al instante.
+- Con `auto_connect=1`, *Blur* se conectará automáticamente al llegar al menú de inicio.
+- Si editas `connection.cfg` con el juego abierto, guárdalo y presiona **`F4`** para reconectar al instante.
 
-### Método 2 — Desde la Pantalla de Inicio de Sesión dentro del Juego
+### Método 2 — Desde la Pantalla de Login dentro del Juego
 
-1. En la pantalla de login de cuenta dentro de *Blur*, escribe tu conexión en el campo **Nombre de usuario** con el formato:
+1. En la pantalla de inicio de sesión de cuenta dentro de *Blur*, escribe en **Nombre de usuario**:
    ```text
    Slot@servidor:puerto
    ```
-   Ejemplo local: `Neon@localhost:38281`  
-   Ejemplo online: `Neon@archipelago.gg:51234`
-2. Si la sala tiene contraseña, escríbela en el campo **Contraseña**; si no usa contraseña, escribe `-` o `none`.
-3. Al confirmar, `apBlur` interceptará el inicio de sesión, guardará los datos en `connection.cfg`, conectará con Archipelago y te llevará directo al menú de Un Jugador.
+   Ejemplo local: `Neon@localhost:38281` · Ejemplo online: `Neon@archipelago.gg:51234`
+2. Escribe la contraseña de la sala en **Contraseña** (o `-` / `none` si no tiene contraseña).
+3. Al aceptar, `apBlur` guardará los datos en `connection.cfg`, conectará con Archipelago y abrirá el menú de Un Jugador.
 
 ---
 
-## 5. Cómo Funciona la Partida Dentro del Juego
+## 5. Notas Rápidas de Juego y Desinstalación
 
-- **Notificaciones en Menús y en Carrera:** Verás avisos integrados tanto en los menús y pantallas de premios post-carrera como en el HUD 3D durante la carrera cada vez que envíes ubicaciones o recibas objetos y trampas.
-- **Garaje y Series:** Tu garaje mostrará desbloqueados únicamente tu auto inicial y los vehículos recibidos desde el multiworld. El contador superior de luces mostrará `Luces recibidas / Meta Showdown`.
-- **Jefes Uno contra Uno:** Para enfrentar al jefe de las Series 1 a 8 necesitas tener esa serie desbloqueada por Luces y haber recibido su `Boss Pass` correspondiente. La carrera final de la Serie 9 (*The Showdown*) se desbloquea al alcanzar `lights_for_showdown` y al ganarla envía automáticamente la meta de victoria al servidor.
-- **Trampas en Cola:** Si recibes trampas mientras estás en los menús, quedan guardadas en cola y se activan durante tu siguiente carrera activa (con un margen de seguridad tras la largada y enfriamiento entre trampas).
-
----
-
-## 6. Solución de Problemas y Desinstalación
-
-- **Registro de diagnóstico:** Revisa `amax/log/apblur.log` dentro de la carpeta del juego para ver el estado exacto de conexión WebSocket, configuración recibida del slot y checks enviados.
-- **Progreso de sesión:** Los índices de objetos consumidos (bonos de fans y trampas) y el registro de demandas de pista únicas completadas por sala se guardan automáticamente en `amax/plugins/archipelago/sessions/`, evitando que las trampas viejas vuelvan a dispararse al reconectar.
-- **Desinstalación limpia:** Si usaste `setup_loader.py`, ejecuta `python tools/setup_loader.py --uninstall` (o elimina `d3d9.dll`, `lua5.1.dll` y la carpeta `amax/`) para restaurar la instalación original del juego.
+- **Notificaciones en Menús y Carrera:** Verás banners dinámicos tanto en los menús y pantallas post-carrera como en el HUD 3D durante la carrera cada vez que envíes checks o recibas objetos y trampas.
+- **Jefes y Victoria:** Los jefes de las Series 1 a 8 requieren desbloquear la serie por Luces + su `Boss Pass`. El duelo final de la Serie 9 (*The Showdown*) se desbloquea al alcanzar `lights_for_showdown` y ganarlo envía automáticamente la meta de victoria al servidor.
+- **Diagnóstico y Desinstalación:** El registro detallado de red y eventos se guarda en `amax/log/apblur.log`. Para desinstalar el mod limpiamente y dejar la carpeta del juego original, ejecuta **`Uninstall_apBlur.bat`**.

@@ -84,6 +84,7 @@ apBlur/
 ├── worlds/blur/                    # Archipelago World package (options, items, locations, rules, EN/ES docs)
 │   └── docs/                       # Step-by-step setup guides (setup_es.md / setup_en.md)
 ├── game_mod/
+│   ├── installer/                  # One-click transparent Install_apBlur.bat / Uninstall_apBlur.bat scripts
 │   ├── lua/                        # Lua 5.1 plugin (progression sync, check scanner, menu + 3D HUD banners)
 │   └── native/                     # 32-bit Rust DLL (vtable hooks, power-up/slot locks, traps, event shuffle, WebSocket client)
 └── tools/
