@@ -1,8 +1,11 @@
 # Blur
 
-## ¿Dónde está la página de opciones?
+## ¿Cómo configuro mis opciones (YAML)?
 
-La [página de opciones de jugador](../player-options) contiene todos los ajustes disponibles para configurar y exportar tu archivo YAML.
+Al ser un `.apworld` personalizado, las opciones de **Blur** se generan localmente tras copiar `blur.apworld` en tu carpeta `custom_worlds` de Archipelago:
+
+- Abre **Archipelago Launcher** y usa **Options Creator** (eligiendo **Blur**) o **Generate Template Settings** (que genera `Players/Templates/Blur.yaml`).
+- Consulta la [Guía de Instalación y Uso](setup_es.md) para ver el detalle de cada opción, o revisa directamente [`options.py`](../options.py).
 
 ## ¿Qué cambia el randomizer en el juego?
 

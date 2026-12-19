@@ -10,7 +10,7 @@ Esta guía explica paso a paso cómo instalar y conectar **Blur (PC, Parche 1.2)
   - El módulo nativo `blur_ap.dll` está calibrado para el ejecutable oficial de PC v1.2 (`Blur.exe`, `13,738,496` bytes).
   - Se recomienda iniciar con un perfil o guardado limpio del modo Un Jugador (haz una copia de seguridad de tu guardado original si deseas conservarlo).
 - **Archipelago `0.6.6` o superior** instalado en tu equipo (para generar partidas, alojar un servidor local o abrir el *Text Client*).
-- Los dos paquetes de la página **[Releases](../../releases)** de este repositorio:
+- Los dos paquetes de la página **[Releases](https://github.com/RNeon/apBlur/releases)** del repositorio:
   1. **`blur.apworld`**
   2. **`Blur_Archipelago_Mod.zip`**
 

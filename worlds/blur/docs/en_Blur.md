@@ -1,8 +1,11 @@
 # Blur
 
-## Where is the options page?
+## How do I configure my YAML options?
 
-The [player options page for this game](../player-options) contains all the options you need to configure and export a YAML config file.
+Because **Blur** is a custom `.apworld`, its options are configured locally after placing `blur.apworld` into your Archipelago `custom_worlds` folder:
+
+- Open **Archipelago Launcher** and use **Options Creator** (selecting **Blur**) or **Generate Template Settings** (which outputs `Players/Templates/Blur.yaml`).
+- See the [Setup & Usage Guide](setup_en.md) for a step-by-step walkthrough of every option, or inspect [`options.py`](../options.py) directly.
 
 ## What does randomization do to this game?
 

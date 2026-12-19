@@ -10,7 +10,7 @@ This guide walks you step by step through installing **apBlur** and connecting *
   - The native `blur_ap.dll` module targets the official PC Patch 1.2 binary (`Blur.exe`, `13,738,496` bytes).
   - Starting on a clean Single Player save profile is recommended (back up your original save folder beforehand if you want to keep prior progress).
 - **Archipelago `0.6.6` or newer** installed on your PC (to generate multiworlds, host a local server, or open the *Text Client*).
-- Both release files from this repository's **[Releases](../../releases)** page:
+- Both release files from the **[Releases](https://github.com/RNeon/apBlur/releases)** page:
   1. **`blur.apworld`**
   2. **`Blur_Archipelago_Mod.zip`**
 
