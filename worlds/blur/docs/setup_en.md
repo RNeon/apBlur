@@ -22,7 +22,10 @@ This guide walks you step by step through installing **apBlur** and connecting *
 2. Open **Archipelago Launcher** and click **Generate Template Settings**.
 3. Copy `Blur.yaml` from `Players/Templates` into `Players/`, rename it, and configure your options:
    - `name`: Your player slot alias in the multiworld (e.g., `Neon`).
-   - `lights_for_showdown`: Number of multiworld Lights required to unlock the final Series 9 (*The Showdown*) One-on-One event. Series 2–9 unlock progressively in proportion to this goal.
+   - `lights_for_showdown`: Number of multiworld Lights required to unlock the final Series 9 (*The Showdown*) One-on-One event. Series 1–9 open across 9 progressive steps (`0/9` through `8/9` of this goal), leaving a final Light step before the Showdown Boss.
+   - `bosses_for_showdown`: Number of Rival Bosses (`0` to `8`, default `0`) that must also be defeated before the final Showdown race unlocks.
+   - `boss_check_count`: Choose whether defeating each Rival Boss One-on-One (Series 1–8) awards **3 checks** (`three_rewards`, default: Victory, Boss Car Prize, Boss Mod Prize) or **8 checks** (`eight_lights`, matching the 8 Light icons on the UI card).
+   - `mystery_pickups` *(Experimental)*: Replaces static track power-up pads with multiplayer-style shuffling random pads cycling across all 8 power-ups (`off` by default, `races_only` for Races and One-on-Ones, or `races_and_destruction` — **WARNING**: makes Destruction targets significantly harder). You can still only pick up power-ups you have unlocked in Archipelago.
    - `randomize_events`: Shuffles all 54 standard Single Player events across the 9 Career series while keeping each series' boss event in place.
    - `randomize_powerups`: Shuffles the 8 race power-ups into the multiworld pool.
    - `randomize_item_slots`: Starts you with **1 active item slot** and unlocks up to **3 slots** via `Progressive Item Slot`.
@@ -102,13 +105,15 @@ debug_hotkeys=0
 
 ### Method 2 — In-Game Account Login Screen
 
-1. On Blur's in-game online account login screen, enter your slot and server in **Username**:
+1. On Blur's in-game online account login screen, the **Username** field supports up to **255 characters** (automatically scaling the font to fit long addresses) and comes pre-filled with your current config:
+
    ```text
    Slot@host:port
    ```
+
    Local example: `Neon@localhost:38281` · Hosted example: `Neon@archipelago.gg:51234`
-2. Enter the room password in **Password** (or `-` / `none` if there is no password).
-3. Submit the login — `apBlur` saves your details to `connection.cfg`, connects to Archipelago, and transitions straight to Single Player.
+2. Enter the room password in **Password** (leave it blank or type `-` if there is no password).
+3. Submit the login — `apBlur` saves your details to `connection.cfg`, connects to Archipelago, and displays your **Archipelago Slot Name** as your player name across Blur.
 
 ---
 

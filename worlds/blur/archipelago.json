@@ -1,7 +1,7 @@
 {
   "game": "Blur",
   "minimum_ap_version": "0.6.6",
-  "world_version": "0.2.0",
+  "world_version": "0.2.1",
   "authors": ["Neon"],
   "compatible_version": 7,
   "version": 7

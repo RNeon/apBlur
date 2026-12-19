@@ -22,7 +22,10 @@ Esta guía explica paso a paso cómo instalar y conectar **Blur (PC, Parche 1.2)
 2. Abre **Archipelago Launcher** y selecciona **Generate Template Settings**.
 3. Copia `Blur.yaml` desde `Players/Templates` hacia tu carpeta `Players/`, cámbiale el nombre y ajusta tus opciones:
    - `name`: Tu alias en el multiworld (por ejemplo, `Neon`).
-   - `lights_for_showdown`: Cantidad de Luces recibidas para desbloquear el duelo final Uno contra Uno de la Serie 9 (*The Showdown*). Las Series 2 a 9 se desbloquean progresivamente en proporción a este número.
+   - `lights_for_showdown`: Cantidad de Luces recibidas para desbloquear el duelo final Uno contra Uno de la Serie 9 (*The Showdown*). Las Series 1 a 9 se abren en 9 escalones (`0/9` a `8/9` de este número), dejando un último escalón entre la Serie 9 y la carrera final.
+   - `bosses_for_showdown`: Cantidad de Jefes Rivales (`0` a `8`, por defecto `0`) que también debes vencer para desbloquear la carrera final (*The Showdown*).
+   - `boss_check_count`: Elige si vencer cada Uno contra Uno de Jefe (Series 1 a 8) entrega **3 checks** (`three_rewards`, por defecto: victoria, auto y mod) u **8 checks** (`eight_lights`, las 8 luces de la interfaz).
+   - `mystery_pickups` *(Experimental)*: Reemplaza los potenciadores fijos de la pista por paneles giratorios aleatorios estilo multijugador que rotan entre los 8 potenciadores del juego (`off` por defecto, `races_only` para Carreras y Uno contra Uno, o `races_and_destruction` con **ADVERTENCIA** de dificultad alta al incluir Destrucción). El jugador sigue pudiendo recoger únicamente los potenciadores que haya desbloqueado en Archipelago.
    - `randomize_events`: Mezcla las 54 pruebas estándar entre las 9 series del modo Carrera (manteniendo fijo el jefe de cada serie).
    - `randomize_powerups`: Añade los 8 potenciadores de carrera al pool del multiworld.
    - `randomize_item_slots`: Inicias con **1 slot** de inventario activo y desbloqueas hasta **3 slots** mediante `Progressive Item Slot`.
@@ -102,13 +105,15 @@ debug_hotkeys=0
 
 ### Método 2 — Desde la Pantalla de Login dentro del Juego
 
-1. En la pantalla de inicio de sesión de cuenta dentro de *Blur*, escribe en **Nombre de usuario**:
+1. En la pantalla de inicio de sesión de cuenta dentro de *Blur*, el campo **Nombre de usuario** admite hasta **255 caracteres** (auto-ajustando el tamaño del texto mientras escribes) y viene prellenado con tu configuración actual:
+
    ```text
    Slot@servidor:puerto
    ```
+
    Ejemplo local: `Neon@localhost:38281` · Ejemplo online: `Neon@archipelago.gg:51234`
-2. Escribe la contraseña de la sala en **Contraseña** (o `-` / `none` si no tiene contraseña).
-3. Al aceptar, `apBlur` guardará los datos en `connection.cfg`, conectará con Archipelago y abrirá el menú de Un Jugador.
+2. Escribe la contraseña de la sala en **Contraseña** (puedes dejarlo vacío o escribir `-` si la sala no tiene contraseña).
+3. Al iniciar sesión, `apBlur` guardará los datos en `connection.cfg`, conectará con Archipelago y mostrará tu **nombre de Slot** como nombre del jugador dentro de *Blur*.
 
 ---
 

@@ -27,7 +27,7 @@ STATIC_ITEMS: list[BlurItemData] = [
     BlurItemData(BASE_ID + 3, "Light Pack (x5)", ItemClassification.progression_skip_balancing, "light"),
 
     # Inventory Slots (1 -> 2 -> 3)
-    BlurItemData(BASE_ID + 10, "Progressive Item Slot", ItemClassification.useful, "slot"),
+    BlurItemData(BASE_ID + 10, "Progressive Item Slot", ItemClassification.progression, "slot"),
 
     # 8 Core Race Power-ups
     BlurItemData(BASE_ID + 20, "Power-up: Nitro", ItemClassification.progression, "powerup"),
@@ -53,14 +53,21 @@ STATIC_ITEMS: list[BlurItemData] = [
     BlurItemData(BASE_ID + 60, "Boss Mod: Overbolt", ItemClassification.useful, "boss_mod", meta_id=25),
     BlurItemData(BASE_ID + 61, "Boss Mod: Titanium Shield", ItemClassification.useful, "boss_mod", meta_id=26),
     BlurItemData(BASE_ID + 62, "Boss Mod: Fan Nitro", ItemClassification.useful, "boss_mod", meta_id=27),
-    BlurItemData(BASE_ID + 63, "Boss Mod: Scatter Shot", ItemClassification.useful, "boss_mod", meta_id=31),
+    BlurItemData(BASE_ID + 63, "Boss Mod: Scatter Shot", ItemClassification.useful, "boss_mod", meta_id=30),
     BlurItemData(BASE_ID + 64, "Boss Mod: Quadshock", ItemClassification.useful, "boss_mod", meta_id=24),
-    BlurItemData(BASE_ID + 65, "Boss Mod: Nitro Rift", ItemClassification.useful, "boss_mod", meta_id=29),
-    BlurItemData(BASE_ID + 66, "Boss Mod: Super Shunt", ItemClassification.useful, "boss_mod", meta_id=30),
-    BlurItemData(BASE_ID + 67, "Boss Mod: Armor Plating", ItemClassification.useful, "boss_mod", meta_id=28),
+    BlurItemData(BASE_ID + 65, "Boss Mod: Nitro Rift", ItemClassification.useful, "boss_mod", meta_id=28),
+    BlurItemData(BASE_ID + 66, "Boss Mod: Super Shunt", ItemClassification.useful, "boss_mod", meta_id=31),
+    BlurItemData(BASE_ID + 67, "Boss Mod: Armor Plating", ItemClassification.useful, "boss_mod", meta_id=29),
 
-    # Filler & Traps
+    # Filler (Fan Packages & Live Race Assists) & Traps
     BlurItemData(BASE_ID + 500, "Fan Bonus (+500 Fans)", ItemClassification.filler, "filler"),
+    BlurItemData(BASE_ID + 501, "Fan Bonus (+50 Fans)", ItemClassification.filler, "filler"),
+    BlurItemData(BASE_ID + 502, "Fan Bonus (+250 Fans)", ItemClassification.filler, "filler"),
+    BlurItemData(BASE_ID + 503, "Fan Bonus (+1000 Fans)", ItemClassification.filler, "filler"),
+    BlurItemData(BASE_ID + 510, "Helper: Instant Boost", ItemClassification.filler, "assist"),
+    BlurItemData(BASE_ID + 511, "Helper: Instant Shield", ItemClassification.filler, "assist"),
+    BlurItemData(BASE_ID + 512, "Helper: Instant Repair", ItemClassification.filler, "assist"),
+    BlurItemData(BASE_ID + 513, "Helper: Random Power-up", ItemClassification.filler, "assist"),
     BlurItemData(BASE_ID + 600, "Trap: Speed Brake", ItemClassification.trap, "trap"),
     BlurItemData(BASE_ID + 601, "Trap: Shock Field", ItemClassification.trap, "trap"),
     BlurItemData(BASE_ID + 602, "Trap: Mine Blast", ItemClassification.trap, "trap"),

@@ -3,11 +3,44 @@ from Options import Choice, DeathLink, PerGameCommonOptions, Range, Toggle
 
 
 class LightsForShowdown(Range):
-    """Number of Lights from the multiworld pool required to unlock the final Showdown 1-on-1."""
+    """Number of Lights from the multiworld pool required to unlock the final Showdown 1-on-1.
+    Series 1 through 9 unlock progressively at 0/9 through 8/9 of this goal, leaving a final Light step between opening Series 9 and challenging the Showdown Boss."""
     display_name = "Lights for Showdown"
     range_start = 50
     range_end = 450
     default = 250
+
+
+class BossesForShowdown(Range):
+    """Number of Rival Bosses (Series 1 through 8 One-on-Ones) that must be defeated, in addition to reaching Lights for Showdown, to unlock the final Showdown race.
+    Set to 8 to require defeating all Rival Bosses before the Showdown, or 0 to only require Lights."""
+    display_name = "Bosses Required for Showdown"
+    range_start = 0
+    range_end = 8
+    default = 0
+
+
+class BossCheckCount(Choice):
+    """Number of location checks awarded when defeating each Rival Boss One-on-One (Series 1 through 8).
+    - three_rewards: 3 checks per Boss matching vanilla Blur's 3 boss rewards (Boss Defeated, Boss Car Prize, Boss Mod Prize).
+    - eight_lights: 8 checks per Boss matching the 8 Light icons displayed on the One-on-One event card."""
+    display_name = "Boss One-on-One Checks"
+    option_three_rewards = 3
+    option_eight_lights = 8
+    default = 3
+
+
+class MysteryPickups(Choice):
+    """[EXPERIMENTAL] Replace static track power-up pads with Blur's multiplayer-style shuffling random pads (cycling across all 8 power-ups; you can still only pick up power-ups you have unlocked in Archipelago).
+    Checkpoint events always keep their vanilla Stopwatch and Nitro pads.
+    - off: Vanilla static power-up pads in all events.
+    - races_only: [Experimental] Enable shuffling random power-up pads in Races and Boss One-on-Ones.
+    - races_and_destruction: [Experimental] WARNING - Also replaces static Bolt pads in Destruction events with shuffling random pads! Destruction targets become much harder and chaotic when pads roll non-offensive items."""
+    display_name = "Mystery Power-up Pads (Experimental)"
+    option_off = 0
+    option_races_only = 1
+    option_races_and_destruction = 2
+    default = 0
 
 
 class RandomizeEvents(Toggle):
@@ -65,6 +98,9 @@ class TrapChance(Range):
 @dataclass
 class BlurOptions(PerGameCommonOptions):
     lights_for_showdown: LightsForShowdown
+    bosses_for_showdown: BossesForShowdown
+    boss_check_count: BossCheckCount
+    mystery_pickups: MysteryPickups
     randomize_events: RandomizeEvents
     randomize_powerups: RandomizePowerups
     randomize_item_slots: RandomizeItemSlots

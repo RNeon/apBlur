@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import sys
 import types
 from enum import IntFlag
@@ -78,6 +79,20 @@ LIGHT_VALUE_BY_NAME = {
     "Light Pack (x5)": 5,
 }
 
+FAN_VALUE_BY_NAME = {
+    "Fan Bonus (+50 Fans)": 50,
+    "Fan Bonus (+250 Fans)": 250,
+    "Fan Bonus (+500 Fans)": 500,
+    "Fan Bonus (+1000 Fans)": 1000,
+}
+
+ASSIST_KEY_BY_NAME = {
+    "Helper: Instant Boost": "instant_boost",
+    "Helper: Instant Shield": "instant_shield",
+    "Helper: Instant Repair": "instant_repair",
+    "Helper: Random Power-up": "random_powerup",
+}
+
 TRAP_KEY_BY_NAME = {
     "Trap: Speed Brake": "speed_brake",
     "Trap: Shock Field": "shock_field",
@@ -134,6 +149,10 @@ def build_lua_catalog() -> Path:
             fields.append(f"car_class = {_lua_str(item.car_class)}")
         if item.name in LIGHT_VALUE_BY_NAME:
             fields.append(f"lights = {LIGHT_VALUE_BY_NAME[item.name]}")
+        if item.name in FAN_VALUE_BY_NAME:
+            fields.append(f"fans = {FAN_VALUE_BY_NAME[item.name]}")
+        if item.name in ASSIST_KEY_BY_NAME:
+            fields.append(f"assist_key = {_lua_str(ASSIST_KEY_BY_NAME[item.name])}")
         if item.name in POWERUP_KEY_BY_NAME:
             fields.append(f"powerup_key = {_lua_str(POWERUP_KEY_BY_NAME[item.name])}")
         if item.name in TRAP_KEY_BY_NAME:
@@ -192,11 +211,20 @@ def build_lua_catalog() -> Path:
         is_boss = ev["kind"] == "boss"
         if is_boss:
             boss_loc = "nil" if t_num == 9 else str(event_loc_code(t_num, s_num, 1))
+            if t_num == 9:
+                boss_3_tbl = "nil"
+                boss_8_tbl = "nil"
+            else:
+                b3 = ", ".join(str(event_loc_code(t_num, s_num, k)) for k in range(1, 4))
+                b8 = ", ".join(str(event_loc_code(t_num, s_num, 10 + k)) for k in range(1, 9))
+                boss_3_tbl = f"{{ {b3} }}"
+                boss_8_tbl = f"{{ {b8} }}"
             is_goal = "true" if t_num == 9 else "false"
             lines.append(
                 f"        {{ tier = {t_num}, slot = {s_num}, sp_event_id = {ev['sp_event_id']}, "
                 f"gamedata_event_id = {ev['gamedata_event_id']}, kind = {_lua_str(ev['kind'])}, "
-                f"is_boss = true, is_goal = {is_goal}, loc_boss_defeated = {boss_loc} }},"
+                f"is_boss = true, is_goal = {is_goal}, loc_boss_defeated = {boss_loc}, "
+                f"loc_boss_3 = {boss_3_tbl}, loc_boss_8 = {boss_8_tbl} }},"
             )
         else:
             l_codes = ", ".join(str(event_loc_code(t_num, s_num, k)) for k in range(1, 6))
@@ -221,6 +249,14 @@ def build_lua_catalog() -> Path:
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines), encoding="utf-8")
+
+    graphics_dir = REPO_ROOT / "graphics"
+    icons_dst = out_path.parent / "icons"
+    if graphics_dir.exists():
+        icons_dst.mkdir(parents=True, exist_ok=True)
+        for png_path in sorted(graphics_dir.glob("apIcon_*.png")):
+            shutil.copy2(png_path, icons_dst / png_path.name)
+
     print(f"[OK] Generated {out_path} ({len(all_items)} items, {len(events)} events)")
     return out_path
 

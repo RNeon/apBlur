@@ -30,8 +30,9 @@ backups/
 *.dll
 *.luac
 
-# Local developer paths & logs
+# Local developer paths, editable design project sources & logs
 local_paths.json
+*.af
 *.log
 .DS_Store
 Thumbs.db

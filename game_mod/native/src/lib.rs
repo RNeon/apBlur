@@ -55,6 +55,7 @@ unsafe extern "C" fn lua_ap_connect(l: *mut LuaState) -> c_int {
         return 1;
     };
     let password = lua_ffi::arg_string(l, 3).unwrap_or_default();
+    memory::set_player_display_name(&slot);
     ap_client::send_command(ClientCommand::Connect {
         server,
         slot,
@@ -264,6 +265,57 @@ unsafe extern "C" fn lua_ap_speed_brake_trap(l: *mut LuaState) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_ap_instant_boost(l: *mut LuaState) -> c_int {
+    let player_idx = lua_ffi::arg_i32(l, 1).unwrap_or(0);
+    let ok = memory::apply_instant_boost_assist(player_idx);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_instant_shield(l: *mut LuaState) -> c_int {
+    let player_idx = lua_ffi::arg_i32(l, 1).unwrap_or(0);
+    let ok = memory::apply_instant_shield_assist(player_idx);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_instant_repair(l: *mut LuaState) -> c_int {
+    let player_idx = lua_ffi::arg_i32(l, 1).unwrap_or(0);
+    let ok = memory::apply_instant_repair_assist(player_idx);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_grant_bonus_perk(l: *mut LuaState) -> c_int {
+    let player_idx = lua_ffi::arg_i32(l, 1).unwrap_or(0);
+    let Some(perk_name) = lua_ffi::arg_string(l, 2) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let Some(perk) = PerkType::from_name(&perk_name) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let ok = memory::grant_bonus_powerup_to_slot(player_idx, perk);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_grant_race_fans(l: *mut LuaState) -> c_int {
+    let player_idx = lua_ffi::arg_i32(l, 1).unwrap_or(0);
+    let fans = lua_ffi::arg_i32(l, 2).unwrap_or(0);
+    let ok = memory::grant_in_race_fans(player_idx, fans);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_grant_career_fans(l: *mut LuaState) -> c_int {
+    let fans = lua_ffi::arg_i32(l, 1).unwrap_or(0);
+    let ok = memory::grant_career_total_fans(fans);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
 unsafe extern "C" fn lua_ap_key_pressed(l: *mut LuaState) -> c_int {
     let Some(vk) = lua_ffi::arg_i32(l, 1) else {
         lua_ffi::lua_pushboolean(l, 0);
@@ -352,7 +404,7 @@ fn ensure_config_file() -> PathBuf {
     path
 }
 
-unsafe extern "C" fn lua_ap_read_config(l: *mut LuaState) -> c_int {
+fn load_parsed_config() -> (String, String, String, bool, bool) {
     let path = ensure_config_file();
     let mut server = "localhost:38281".to_string();
     let mut slot = "Neon".to_string();
@@ -384,6 +436,14 @@ unsafe extern "C" fn lua_ap_read_config(l: *mut LuaState) -> c_int {
             }
         }
     }
+    (server, slot, password, auto_connect, debug_hotkeys)
+}
+
+unsafe extern "C" fn lua_ap_read_config(l: *mut LuaState) -> c_int {
+    let (server, slot, password, auto_connect, debug_hotkeys) = load_parsed_config();
+    if !slot.trim().is_empty() {
+        memory::set_player_display_name(&slot);
+    }
 
     lua_ffi::push_str(l, &server);
     lua_ffi::push_str(l, &slot);
@@ -413,6 +473,9 @@ unsafe extern "C" fn lua_ap_save_config(l: *mut LuaState) -> c_int {
         if debug_hotkeys { 1 } else { 0 },
     );
     let ok = fs::write(path, body).is_ok();
+    if !slot.trim().is_empty() {
+        memory::set_player_display_name(&slot);
+    }
     lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
     1
 }
@@ -522,6 +585,12 @@ unsafe extern "C" fn lua_ap_sync_rank_from_fans(l: *mut LuaState) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_ap_sync_boss_demands(l: *mut LuaState) -> c_int {
+    let ok = memory::sync_aggregate_boss_demands();
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
 unsafe extern "C" fn lua_ap_apply_event_order(l: *mut LuaState) -> c_int {
     let csv = lua_ffi::arg_string(l, 1).unwrap_or_default();
     let ids: Vec<i32> = csv
@@ -542,6 +611,108 @@ unsafe extern "C" fn lua_ap_set_mod_unlocked(l: *mut LuaState) -> c_int {
     };
     let unlocked = lua_ffi::arg_bool(l, 2).unwrap_or(false);
     lua_ffi::lua_pushboolean(l, if memory::set_mod_unlocked(id, unlocked) { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_player_display_name(l: *mut LuaState) -> c_int {
+    let name = lua_ffi::arg_string(l, 1).unwrap_or_default();
+    let ok = memory::set_player_display_name(&name);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_get_textbox_text(l: *mut LuaState) -> c_int {
+    let Some(gadget_id) = lua_ffi::arg_i32(l, 1) else {
+        lua_ffi::lua_pushnil(l);
+        return 1;
+    };
+    match memory::get_textbox_text(gadget_id) {
+        Some(text) => lua_ffi::push_str(l, &text),
+        None => lua_ffi::lua_pushnil(l),
+    }
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_textbox_text(l: *mut LuaState) -> c_int {
+    let Some(gadget_id) = lua_ffi::arg_i32(l, 1) else {
+        lua_ffi::lua_pushboolean(l, 0);
+        return 1;
+    };
+    let text = lua_ffi::arg_string(l, 2).unwrap_or_default();
+    let max_limit = lua_ffi::arg_i32(l, 3).unwrap_or(255);
+    let ok = memory::set_textbox_text(gadget_id, &text, max_limit);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_lights_display(l: *mut LuaState) -> c_int {
+    let active = lua_ffi::arg_bool(l, 1).unwrap_or(false);
+    let cur = lua_ffi::arg_i32(l, 2).unwrap_or(0);
+    let goal = lua_ffi::arg_i32(l, 3).unwrap_or(180);
+    memory::set_ap_lights_display(active, cur, goal);
+    lua_ffi::lua_pushboolean(l, 1);
+    1
+}
+
+/// Detects the active game language by scanning the Blur root folder case-insensitively
+/// for `english.txt` or `spanish.txt` (defaulting to `"en"` if neither is found).
+fn detect_game_language() -> &'static str {
+    let mut has_english = false;
+    let mut has_spanish = false;
+    if let Ok(entries) = fs::read_dir(".") {
+        for entry in entries.flatten() {
+            if let Ok(ft) = entry.file_type() {
+                if !ft.is_file() {
+                    continue;
+                }
+            }
+            let fname = entry.file_name();
+            let name = fname.to_string_lossy();
+            if name.eq_ignore_ascii_case("english.txt") {
+                has_english = true;
+            } else if name.eq_ignore_ascii_case("spanish.txt") {
+                has_spanish = true;
+            }
+        }
+    }
+    if has_english {
+        "en"
+    } else if has_spanish {
+        "es"
+    } else {
+        "en"
+    }
+}
+
+unsafe extern "C" fn lua_ap_detect_language(l: *mut LuaState) -> c_int {
+    let lang = detect_game_language();
+    memory::set_game_language_spanish(lang == "es");
+    lua_ffi::push_str(l, lang);
+    1
+}
+
+unsafe extern "C" fn lua_ap_ensure_ui_textures(l: *mut LuaState) -> c_int {
+    let ok = memory::ensure_ap_ui_textures_loaded();
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
+unsafe extern "C" fn lua_ap_set_mystery_pickups(l: *mut LuaState) -> c_int {
+    let mode = if let Some(m) = lua_ffi::arg_i32(l, 1) {
+        m
+    } else {
+        let enforce_random = lua_ffi::arg_bool(l, 1).unwrap_or(false);
+        let destruction_chaos = lua_ffi::arg_bool(l, 2).unwrap_or(false);
+        if !enforce_random {
+            0
+        } else if destruction_chaos {
+            2
+        } else {
+            1
+        }
+    };
+    let ok = memory::set_mystery_pickups_config(mode);
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
     1
 }
 
@@ -587,6 +758,20 @@ unsafe fn register_all_globals(l: *mut LuaState) {
     lua_ffi::register_global_fn(l, "BlurAP_SetCurrentSpEvent", lua_ap_set_current_sp_event);
     lua_ffi::register_global_fn(l, "BlurAP_SyncRankFromFans", lua_ap_sync_rank_from_fans);
     lua_ffi::register_global_fn(l, "BlurAP_ApplyEventOrder", lua_ap_apply_event_order);
+    lua_ffi::register_global_fn(l, "BlurAP_SetPlayerDisplayName", lua_ap_set_player_display_name);
+    lua_ffi::register_global_fn(l, "BlurAP_GetTextBoxText", lua_ap_get_textbox_text);
+    lua_ffi::register_global_fn(l, "BlurAP_SetTextBoxText", lua_ap_set_textbox_text);
+    lua_ffi::register_global_fn(l, "BlurAP_SetLightsDisplay", lua_ap_set_lights_display);
+    lua_ffi::register_global_fn(l, "BlurAP_DetectLanguage", lua_ap_detect_language);
+    lua_ffi::register_global_fn(l, "BlurAP_SyncBossDemands", lua_ap_sync_boss_demands);
+    lua_ffi::register_global_fn(l, "BlurAP_InstantBoost", lua_ap_instant_boost);
+    lua_ffi::register_global_fn(l, "BlurAP_InstantShield", lua_ap_instant_shield);
+    lua_ffi::register_global_fn(l, "BlurAP_InstantRepair", lua_ap_instant_repair);
+    lua_ffi::register_global_fn(l, "BlurAP_GrantBonusPerk", lua_ap_grant_bonus_perk);
+    lua_ffi::register_global_fn(l, "BlurAP_GrantRaceFans", lua_ap_grant_race_fans);
+    lua_ffi::register_global_fn(l, "BlurAP_GrantCareerFans", lua_ap_grant_career_fans);
+    lua_ffi::register_global_fn(l, "BlurAP_EnsureUiTextures", lua_ap_ensure_ui_textures);
+    lua_ffi::register_global_fn(l, "BlurAP_SetMysteryPickups", lua_ap_set_mystery_pickups);
 }
 
 unsafe extern "C" fn lua_ap_rebind(l: *mut LuaState) -> c_int {
@@ -614,8 +799,15 @@ pub unsafe extern "C" fn luaopen_archipelago_blur_ap(l: *mut LuaState) -> c_int 
 
     register_all_globals(l);
 
-    let _ = ensure_config_file();
-    file_log("[blur_ap.dll] Registered all 41 BlurAP_* Lua bindings successfully.");
+    let (_, boot_slot, _, _, _) = load_parsed_config();
+    if !boot_slot.trim().is_empty() {
+        memory::set_player_display_name(&boot_slot);
+    }
+    let detected_lang = detect_game_language();
+    memory::set_game_language_spanish(detected_lang == "es");
+    file_log(&format!(
+        "[blur_ap.dll] Registered all 54 BlurAP_* Lua bindings successfully (lang={detected_lang})."
+    ));
     lua_ffi::lua_pushboolean(l, 1);
     1
 }

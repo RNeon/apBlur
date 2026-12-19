@@ -9,8 +9,9 @@ name = "blur_ap"
 crate-type = ["cdylib"]
 
 [dependencies]
+flate2 = "1.0"
+native-tls = "0.2"
 serde_json = "1.0"
-tungstenite = { version = "0.24", features = ["native-tls"] }
 url = "2.5"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",

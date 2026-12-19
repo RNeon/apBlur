@@ -18,7 +18,7 @@ if not exist "Blur.exe" (
     exit /b 1
 )
 
-echo [1/3] Downloading official Amax-Emu offline Lua loader...
+echo [1/4] Downloading official Amax-Emu offline Lua loader...
 echo       Source: https://github.com/Amax-Emu/amax_emu_files
 echo.
 
@@ -53,7 +53,31 @@ if errorlevel 1 (
 )
 
 echo.
-echo [2/3] Checking Archipelago connection config...
+echo [2/4] Enabling 4GB Large Address Aware (LAA) flag on Blur.exe...
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$ErrorActionPreference = 'Stop';" ^
+    "$exePath = Join-Path (Get-Location) 'Blur.exe';" ^
+    "$bakPath = Join-Path (Get-Location) 'Blur.exe.bak';" ^
+    "$bytes = [System.IO.File]::ReadAllBytes($exePath);" ^
+    "$peOff = [System.BitConverter]::ToInt32($bytes, 0x3C);" ^
+    "$sig = [System.BitConverter]::ToUInt32($bytes, $peOff);" ^
+    "if ($sig -ne 0x00004550) { throw 'Invalid PE signature on Blur.exe' };" ^
+    "$charsOff = $peOff + 22;" ^
+    "$chars = [System.BitConverter]::ToUInt16($bytes, $charsOff);" ^
+    "if (($chars -band 0x0020) -eq 0) {" ^
+    "    if (!(Test-Path $bakPath)) { Copy-Item -Path $exePath -Destination $bakPath -Force };" ^
+    "    $newChars = [uint16]($chars -bor 0x0020);" ^
+    "    $newBytes = [System.BitConverter]::GetBytes($newChars);" ^
+    "    $bytes[$charsOff] = $newBytes[0];" ^
+    "    $bytes[$charsOff + 1] = $newBytes[1];" ^
+    "    [System.IO.File]::WriteAllBytes($exePath, $bytes);" ^
+    "    Write-Host ('  [OK] Patched Blur.exe LAA 4GB flag (0x' + $chars.ToString('X4') + ' -> 0x' + $newChars.ToString('X4') + ', backup saved as Blur.exe.bak)');" ^
+    "} else {" ^
+    "    Write-Host ('  [OK] Blur.exe already has LAA 4GB flag enabled (0x' + $chars.ToString('X4') + ')');" ^
+    "};"
+
+echo.
+echo [3/4] Checking Archipelago connection config...
 if not exist "amax\plugins\archipelago" mkdir "amax\plugins\archipelago"
 if not exist "amax\plugins\archipelago\connection.cfg" (
     (
@@ -71,7 +95,7 @@ if not exist "amax\plugins\archipelago\connection.cfg" (
 )
 
 echo.
-echo [3/3] Installation complete! / Instalacion completada!
+echo [4/4] Installation complete! / Instalacion completada!
 echo   - Edit your slot ^& server in: amax\plugins\archipelago\connection.cfg
 echo   - Or type Slot@host:port on Blur's in-game login screen.
 echo.

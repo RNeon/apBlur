@@ -1,131 +1,148 @@
--- apBlur Dynamic Notification Banner (amax/plugins/archipelago/hud_banner.lua)
--- Supports BOTH active races (`hud_objects` 3D HUD banner with fan swirls) AND
--- all Frontend / Menu / Post-Race screens (`UIButtons.AddButton` neon toast overlay on `Layer.TOP`)!
--- Uses 4 rotating banks of `STR_90..101` via `UIButtons.StoreString` (zero .pak or .loc edits).
+-- apBlur Unified Dynamic Notification Banner (amax/plugins/archipelago/hud_banner.lua)
+-- Unified sleek 2D translucent card (`Panel._2DAA`, `Layer.TOP`) with custom Archipelago icons
+-- across BOTH Menus/Post-Race screens AND active Races, enhanced in-race with Blur's native
+-- swirl trail (`estela`: `shp_FanSwirlWin` / `shp_FanSwirlFail`) via `PrivateTimeLineActive`.
+--
+-- DUAL-VM SAFETY: Zero tables are allocated at module load time (apart from the returned `Banner`
+-- module function table); all runtime tables live inside `B`, allocated lazily inside `Blur.exe`.
 
 local Banner = {}
 
--- In-race 3D HUD coordinates
-local POS_X, POS_Y = -4.5, 8.0
-local TEXT_DX, TEXT_DY = 1.0, -0.5
-local TITLE_SCALE = 1.20
-local SUB_SCALE, INFO_LINES, LINE_DY = 0.85, 2, 1.6
-local SW_X, SW_Y, SW_SCALE = -44.0, 124.0, 1.2
+-- Scalar layout constants (`640x480` aspect-corrected virtual canvas, `TopLeft` anchored)
+-- Menus / Post-Race stay top-left below the status bar; Active Races sit bottom-left matching
+-- the original `ViewportId3d` (`POS_X=-4.5, POS_Y=8.0`) & `shp_FanSwirl` (`SW_X=-44, SW_Y=124`) spot!
+local MENU_CARD_POS_X, MENU_CARD_POS_Y = 20.0, 52.0
+local HUD_CARD_POS_X, HUD_CARD_POS_Y = 12.0, 352.0
+local CARD_PAD_Y = 7.0
+local CARD_ACCENT_W = 4.0
+local ICON_OFFSET_X = 11.0
+local ICON_SIZE = 38.0
+local TEXT_OFFSET_X = 58.0
+local CARD_RIGHT_PAD = 14.0
+local CARD_TITLE_H = 15.5
+local CARD_SUB_H = 12.5
+local CARD_LINE_GAP = 15.5
+local CARD_MIN_H = 52.0
+local CARD_WIDTH_MIN = 256.0
+local CARD_WIDTH_MAX = 490.0
+local CARD_SLIDE_DIST = 300.0
+local INFO_LINES = 2
+
+-- In-race swirl trail (`estela`) coordinates in `HUD.ViewportId[1]`
+local SW_X, SW_Y, SW_SCALE = -44.0, 124.0, 1.22
 local SWIRL_LEN = 3.2
-local MID_MIN = 0.2
-local WIDTH_K, WIDTH_PAD, WIDTH_MIN = 1.0, 2.5, 8.0
-local HOLD, SLIDE, SLIDE_DIST = 5.2, 0.7, 14.0
 
--- Menu / Post-Race 2D screen-space coordinates (`640x480` virtual canvas, TopLeft anchored)
-local MENU_POS_X, MENU_POS_Y = 20.0, 52.0
-local MENU_PAD_X, MENU_PAD_Y = 12.0, 7.0
-local MENU_ACCENT_W = 4.0
-local MENU_TITLE_H = 16.0
-local MENU_SUB_H = 13.0
-local MENU_LINE_GAP = 16.0
-local MENU_WIDTH_MIN = 230.0
-local MENU_SLIDE_DIST = 260.0
+-- Timing constants
+local HOLD, SLIDE = 5.2, 0.7
+local HUD_START_DELAY = 1.4
 
-local FLICKER = {
-    0.00, 0.0,
-    0.05, 0.7,
-    0.10, 0.1,
-    0.18, 0.95,
-    0.24, 0.2,
-    0.34, 1.0,
-}
-
--- 4 rotating banks of 3 dynamic string store slots (90..101) so UIButtons.ChangeText("STR_<n>")
--- ALWAYS receives a new key string and never hits C_XtGadget's same-key early-out cache!
+-- 4 rotating banks of 3 dynamic string store slots (`STR_90..101`)
 local STR_BASE_SLOT = 90
 local STR_BANK_COUNT = 4
-local str_bank_idx = 0
-local refresh_frame_counter = 0
 
-local COLOURS = {
-    progression = "!255 255 195 30",  -- Warm Gold
-    useful      = "!255 12 180 255",  -- Neon Blur Cyan
-    trap        = "!255 255 45 55",   -- Danger Red
-    info        = "!255 170 110 255", -- Archipelago Purple
-}
+-- Lazy runtime state (allocated strictly inside `Blur.exe`'s Lua VM)
+local B = nil
+local fn_texture_loader_pending = nil
 
-local SOUND_BY_KIND = {
-    progression = "BossDemandComplete",
-    useful      = "BankFan",
-    trap        = "BossRaceLose",
-    info        = "Forward",
-}
-
-local clock = 0.0
-local hud_ready = false
-local menu_ready = false
-local gadgets = nil
--- IMPORTANT: Must be nil at load time (allocated lazily inside Blur.exe hooks, NEVER in lua5.1.dll load)
-local queue = nil
-local q_head = 1
-local q_tail = 0
-
-local function clone_label(parent, scale)
-    local id = UIButtons.CloneXtGadgetByName("hud_objects", "Position_Title")
-    for _, child in ipairs({ "Position_Amount", "Position_AmountOf" }) do
-        local c = UIButtons.FindChildByName(id, child)
-        if c then
-            UIButtons.SetActive(c, false)
+local function ensure_banner()
+    if B then
+        if fn_texture_loader_pending and not B.fn_ensure_textures then
+            B.fn_ensure_textures = fn_texture_loader_pending
         end
+        return B
     end
-    UIButtons.SetParent(id, parent, UIEnums.Justify.BottomLeft)
-    UIButtons.ChangeScale(id, scale, scale, 1.0)
-    return id
+    B = {
+        clock = 0.0,
+        hud_ready = false,
+        menu_ready = false,
+        hud_intro_until = 0.0,
+        str_bank_idx = 0,
+        refresh_frame_counter = 0,
+        fn_ensure_textures = fn_texture_loader_pending,
+        gadgets = nil,
+        queue = {},
+        q_head = 1,
+        q_tail = 0,
+        flicker = {
+            0.00, 0.0,
+            0.05, 0.75,
+            0.10, 0.15,
+            0.18, 0.95,
+            0.24, 0.35,
+            0.34, 1.0,
+        },
+        colours = {
+            progression = "!255 255 195 30",  -- Warm Gold
+            useful      = "!255 12 180 255",  -- Neon Blur Cyan
+            trap        = "!255 255 45 55",   -- Danger Red
+            info        = "!255 170 110 255", -- Archipelago Purple
+        },
+        sound_by_kind = {
+            progression = "BossDemandComplete",
+            useful      = "BankFan",
+            trap        = "FanDemandFail",
+            info        = "Forward",
+        },
+    }
+    return B
 end
 
-local function build_hud_gadgets()
-    if type(HUD) ~= "table" or type(HUD.ViewportId3d) ~= "table" then
-        return nil
+function Banner.set_texture_loader(fn)
+    fn_texture_loader_pending = fn
+    if B then
+        B.fn_ensure_textures = fn
     end
-    local parent = HUD.ViewportId3d[1] or HUD.ViewportId3d[0]
-    if not parent then
-        return nil
+end
+
+local function deactivate_gadgets(g)
+    if not g or type(UIButtons) ~= "table" or type(UIButtons.SetActive) ~= "function" then
+        return
     end
-
-    local g = { mode = "hud", info = {}, swirls = {} }
-    g.bg = UIButtons.CloneXtGadgetByName("hud_objects", "Pos_Backing")
-    g.mid = UIButtons.FindChildByName(g.bg, "Pos_BackingMiddle")
-    g.bottom = g.mid and UIButtons.FindChildByName(g.mid, "Pos_BackingBottom")
-    UIButtons.SetParent(g.bg, parent, UIEnums.Justify.BottomLeft)
-
-    g.txt = clone_label(parent, TITLE_SCALE)
-    for i = 1, INFO_LINES do
-        g.info[i] = clone_label(parent, SUB_SCALE)
-    end
-
-    local _, h = UIButtons.GetSize(g.bg)
-    local _, _, z = UIButtons.GetPosition(g.bg)
-    g.h, g.z, g.lines = h, z or 0.0, 0
-
-    local vp = type(HUD.ViewportId) == "table" and (HUD.ViewportId[1] or HUD.ViewportId[0])
-    if vp then
-        local swirl_defs = {
-            { "shp_FanSwirlWin", "fan_demand_win_on" },
-            { "shp_FanSwirlFail", "fan_demand_fail_on" },
-        }
-        for _, def in ipairs(swirl_defs) do
-            local ok, sw = pcall(UIButtons.CloneXtGadgetByName, "hud_objects", def[1])
-            if ok and sw then
-                UIButtons.SetParent(sw, vp, UIEnums.Justify.MiddleCentre)
-                local sx, sy, sz = UIButtons.GetPosition(sw)
-                g.swirls[#g.swirls + 1] = {
-                    id = sw,
-                    label = def[2],
-                    home = { sx or 0.0, sy or 0.0, sz or 0.0 },
-                }
+    if g.swirls then
+        for i = 1, #g.swirls do
+            local sw = g.swirls[i]
+            if sw and sw.id then
+                pcall(UIButtons.SetActive, sw.id, false)
+                sw.t0 = nil
             end
         end
     end
-    return g
+    if g.icons then
+        for _, ic_id in pairs(g.icons) do
+            if ic_id then
+                pcall(UIButtons.SetActive, ic_id, false)
+            end
+        end
+    end
+    if g.accent then
+        pcall(UIButtons.SetActive, g.accent, false)
+    end
+    if g.bg then
+        pcall(UIButtons.SetActive, g.bg, false)
+    end
+    if g.txt then
+        pcall(UIButtons.SetActive, g.txt, false)
+    end
+    if g.info then
+        for i = 1, INFO_LINES do
+            if g.info[i] then
+                pcall(UIButtons.SetActive, g.info[i], false)
+            end
+        end
+    end
 end
 
-local function make_menu_rect(layer, panel, justify, x, y, w, h, col)
-    local tex_name = (type(UITexture) == "table" and type(UITexture.Textures) == "table" and UITexture.Textures.null) or nil
+local function resolve_dyn_tex_id(slot_name)
+    if type(UIEnums) == "table" and type(UIEnums.TextureType) == "table" then
+        local tid = UIEnums.TextureType[slot_name]
+        if type(tid) == "number" then
+            return tid
+        end
+    end
+    return nil
+end
+
+local function make_card_rect(layer, panel, justify, x, y, w, h, col, white_tex_id)
     local def = {
         type = UIEnums.ButtonTypes.GRAPHIC,
         layer = layer,
@@ -137,21 +154,52 @@ local function make_menu_rect(layer, panel, justify, x, y, w, h, col)
         colour_style = col,
         textures = {
             {
-                name = tex_name,
+                name = white_tex_id,
                 pos = { u = 0.0, v = 0.0 },
                 size = { u = 1.0, v = 1.0 },
             },
         },
     }
-    if type(UIEnums.EffectIndex) == "table" and UIEnums.EffectIndex.OneColour then
+    if not white_tex_id and type(UIEnums.EffectIndex) == "table" and UIEnums.EffectIndex.OneColour then
         def.effect_index = UIEnums.EffectIndex.OneColour
     end
-    return UIButtons.AddButton(def)
+    local id = UIButtons.AddButton(def)
+    if id then
+        pcall(UIButtons.SetActive, id, false)
+    end
+    return id
 end
 
-local function make_menu_text(layer, panel, justify, x, y, font_h, col)
+local function make_card_icon(layer, panel, justify, x, y, sz, tex_id, col)
+    if not tex_id then
+        return nil
+    end
+    local id = UIButtons.AddButton({
+        type = UIEnums.ButtonTypes.GRAPHIC,
+        layer = layer,
+        panel = panel,
+        justify = justify,
+        parent_attach = justify,
+        pos = { x = x, y = y, z = 0.0 },
+        size = { x = sz, y = sz, z = 0.0 },
+        colour_style = col or "!255 255 255 255",
+        textures = {
+            {
+                name = tex_id,
+                pos = { u = 0.0, v = 0.0 },
+                size = { u = 1.0, v = 1.0 },
+            },
+        },
+    })
+    if id then
+        pcall(UIButtons.SetActive, id, false)
+    end
+    return id
+end
+
+local function make_card_text(layer, panel, justify, x, y, font_h, col)
     local default_txt = (type(UIText) == "table" and (UIText.CMN_NOWT or UIText.CMN_INTERNAL_USE)) or nil
-    return UIButtons.AddButton({
+    local id = UIButtons.AddButton({
         type = UIEnums.ButtonTypes.TEXT,
         layer = layer,
         panel = panel,
@@ -162,101 +210,169 @@ local function make_menu_text(layer, panel, justify, x, y, font_h, col)
         colour_style = col,
         text = default_txt,
     })
+    if id then
+        pcall(UIButtons.SetActive, id, false)
+    end
+    return id
 end
 
-local function build_menu_gadgets()
+local function build_card_gadgets(target_mode)
+    local st = ensure_banner()
     if type(UIButtons) ~= "table" or type(UIButtons.AddButton) ~= "function" or type(UIEnums) ~= "table" then
         return nil
     end
     if type(UIEnums.ButtonTypes) ~= "table" or type(UIEnums.Layer) ~= "table" or type(UIEnums.Justify) ~= "table" then
         return nil
     end
+
+    local textures_ready = false
+    if st.fn_ensure_textures then
+        local ok_t, res_t = pcall(st.fn_ensure_textures)
+        textures_ready = (ok_t and res_t == true)
+    end
+
+    local white_tex = textures_ready and resolve_dyn_tex_id("REMOTE_GAMERPIC_15") or nil
+    local tex_full  = textures_ready and resolve_dyn_tex_id("REMOTE_GAMERPIC_16") or nil
+    local tex_cyan  = textures_ready and resolve_dyn_tex_id("REMOTE_GAMERPIC_17") or nil
+    local tex_gray  = textures_ready and resolve_dyn_tex_id("REMOTE_GAMERPIC_18") or nil
+
     local layer = UIEnums.Layer.TOP or UIEnums.Layer.LAYER_4 or UIEnums.Layer.LAYER_1
     local panel = type(UIEnums.Panel) == "table" and UIEnums.Panel._2DAA or nil
     local justify = UIEnums.Justify.TopLeft
-    local base_x = (type(SCREEN_LEFT) == "number") and (SCREEN_LEFT + MENU_POS_X) or MENU_POS_X
+    local pos_x = (target_mode == "hud") and HUD_CARD_POS_X or MENU_CARD_POS_X
+    local pos_y = (target_mode == "hud") and HUD_CARD_POS_Y or MENU_CARD_POS_Y
+    local base_x = (type(SCREEN_LEFT) == "number") and (SCREEN_LEFT + pos_x) or pos_x
 
     local g = {
-        mode = "menu",
+        mode = target_mode,
         info = {},
+        icons = {},
+        active_icon_key = nil,
+        has_icons = false,
         swirls = {},
         base_x = base_x,
-        base_y = MENU_POS_Y,
-        h = 54.0,
+        base_y = pos_y,
+        h = CARD_MIN_H,
         z = 0.0,
         lines = 0,
     }
 
-    g.bg = make_menu_rect(layer, panel, justify, base_x, MENU_POS_Y, MENU_WIDTH_MIN, 54.0, "!215 10 14 24")
+    g.bg = make_card_rect(layer, panel, justify, base_x, pos_y, CARD_WIDTH_MIN, CARD_MIN_H, "!222 10 14 24", white_tex)
     if not g.bg then
         return nil
     end
-    g.accent = make_menu_rect(layer, panel, justify, base_x, MENU_POS_Y, MENU_ACCENT_W, 54.0, COLOURS.useful)
-    g.txt = make_menu_text(layer, panel, justify, base_x + MENU_PAD_X, MENU_POS_Y + MENU_PAD_Y, MENU_TITLE_H, COLOURS.useful)
+    g.accent = make_card_rect(layer, panel, justify, base_x, pos_y, CARD_ACCENT_W, CARD_MIN_H, st.colours.useful, white_tex)
+
+    g.icons.full = make_card_icon(layer, panel, justify, base_x + ICON_OFFSET_X, pos_y + 7.0, ICON_SIZE, tex_full, "!255 255 255 255")
+    g.icons.cyan = make_card_icon(layer, panel, justify, base_x + ICON_OFFSET_X, pos_y + 7.0, ICON_SIZE, tex_cyan, "!255 255 255 255")
+    g.icons.gray = make_card_icon(layer, panel, justify, base_x + ICON_OFFSET_X, pos_y + 7.0, ICON_SIZE, tex_gray, "!255 255 68 78")
+    g.has_icons = (g.icons.full ~= nil or g.icons.cyan ~= nil or g.icons.gray ~= nil)
+
+    local txt_dx = g.has_icons and TEXT_OFFSET_X or 14.0
+    g.txt_dx = txt_dx
+    g.txt = make_card_text(layer, panel, justify, base_x + txt_dx, pos_y + CARD_PAD_Y, CARD_TITLE_H, st.colours.useful)
+    if not g.txt then
+        deactivate_gadgets(g)
+        return nil
+    end
     for i = 1, INFO_LINES do
-        g.info[i] = make_menu_text(
+        g.info[i] = make_card_text(
             layer,
             panel,
             justify,
-            base_x + MENU_PAD_X,
-            MENU_POS_Y + MENU_PAD_Y + 18.0 + (i - 1) * MENU_LINE_GAP,
-            MENU_SUB_H,
+            base_x + txt_dx,
+            pos_y + CARD_PAD_Y + 17.5 + (i - 1) * CARD_LINE_GAP,
+            CARD_SUB_H,
             "!255 235 242 255"
         )
     end
+
+    -- In active races (`hud` mode), attach cloned `shp_FanSwirlWin` & `shp_FanSwirlFail` swirl trails (`estela`)!
+    if target_mode == "hud" and type(HUD) == "table" and type(HUD.ViewportId) == "table" and type(UIButtons.CloneXtGadgetByName) == "function" then
+        local vp = HUD.ViewportId[1] or HUD.ViewportId[0]
+        if vp then
+            local swirl_defs = {
+                { "shp_FanSwirlWin", "fan_demand_win_on", "win" },
+                { "shp_FanSwirlFail", "fan_demand_fail_on", "fail" },
+            }
+            for i = 1, #swirl_defs do
+                local def = swirl_defs[i]
+                local ok_sw, sw = pcall(UIButtons.CloneXtGadgetByName, "hud_objects", def[1])
+                if ok_sw and sw then
+                    pcall(UIButtons.SetParent, sw, vp, UIEnums.Justify.MiddleCentre)
+                    local sx, sy, sz = UIButtons.GetPosition(sw)
+                    pcall(UIButtons.SetActive, sw, false)
+                    g.swirls[#g.swirls + 1] = {
+                        id = sw,
+                        label = def[2],
+                        role = def[3],
+                        home = { sx or 0.0, sy or 0.0, sz or 0.0 },
+                    }
+                end
+            end
+        end
+    end
+
     return g
 end
 
+local function select_icon_key_for_kind(g, kind)
+    if not g or not g.has_icons then
+        return nil
+    end
+    if kind == "trap" and g.icons.gray then
+        return "gray"
+    elseif kind == "useful" and g.icons.cyan then
+        return "cyan"
+    elseif g.icons.full then
+        return "full"
+    elseif g.icons.cyan then
+        return "cyan"
+    end
+    return "gray"
+end
+
 local function place_banner(dx, alpha)
-    if not gadgets then
+    local st = B
+    local g = st and st.gadgets
+    if not g then
         return
     end
-    if gadgets.mode == "menu" then
-        local bx = gadgets.base_x + dx
-        local by = gadgets.base_y
-        UIButtons.ChangePosition(gadgets.bg, bx, by, 0.0)
-        UIButtons.ChangeAlpha(gadgets.bg, alpha * 0.90)
-        if gadgets.accent then
-            UIButtons.ChangePosition(gadgets.accent, bx, by, 0.0)
-            UIButtons.ChangeAlpha(gadgets.accent, alpha)
-        end
-        UIButtons.ChangePosition(gadgets.txt, bx + MENU_PAD_X, by + MENU_PAD_Y, 0.0)
-        UIButtons.ChangeAlpha(gadgets.txt, alpha)
-        for i = 1, gadgets.lines do
-            UIButtons.ChangePosition(
-                gadgets.info[i],
-                bx + MENU_PAD_X,
-                by + MENU_PAD_Y + 18.0 + (i - 1) * MENU_LINE_GAP,
-                0.0
-            )
-            UIButtons.ChangeAlpha(gadgets.info[i], alpha)
-        end
-        return
+    local bx = g.base_x + dx
+    local by = g.base_y
+    local txt_dx = g.txt_dx or TEXT_OFFSET_X
+
+    UIButtons.ChangePosition(g.bg, bx, by, 0.0)
+    UIButtons.ChangeAlpha(g.bg, alpha * 0.92)
+    if g.accent then
+        UIButtons.ChangePosition(g.accent, bx, by, 0.0)
+        UIButtons.ChangeAlpha(g.accent, alpha)
+    end
+    if g.active_icon_key and g.icons and g.icons[g.active_icon_key] then
+        local ic_id = g.icons[g.active_icon_key]
+        local icon_y = by + math.max(5.0, (g.h - ICON_SIZE) * 0.5)
+        UIButtons.ChangePosition(ic_id, bx + ICON_OFFSET_X, icon_y, 0.0)
+        UIButtons.ChangeAlpha(ic_id, alpha)
     end
 
-    UIButtons.ChangePosition(gadgets.bg, POS_X + dx, POS_Y, gadgets.z)
-    UIButtons.ChangePosition(gadgets.txt, POS_X + dx + TEXT_DX, POS_Y + TEXT_DY, gadgets.z)
-    UIButtons.ChangeAlpha(gadgets.txt, alpha)
-    for i = 1, gadgets.lines do
+    local text_block_h = 17.5 + g.lines * CARD_LINE_GAP
+    local text_top_y = by + math.max(CARD_PAD_Y, (g.h - text_block_h) * 0.5)
+    UIButtons.ChangePosition(g.txt, bx + txt_dx, text_top_y, 0.0)
+    UIButtons.ChangeAlpha(g.txt, alpha)
+    for i = 1, g.lines do
         UIButtons.ChangePosition(
-            gadgets.info[i],
-            POS_X + dx + TEXT_DX,
-            POS_Y + TEXT_DY - LINE_DY * i,
-            gadgets.z
+            g.info[i],
+            bx + txt_dx,
+            text_top_y + 17.5 + (i - 1) * CARD_LINE_GAP,
+            0.0
         )
-        UIButtons.ChangeAlpha(gadgets.info[i], alpha)
-    end
-    UIButtons.ChangeAlpha(gadgets.bg, alpha)
-    for _, piece in ipairs({ gadgets.bg, gadgets.mid, gadgets.bottom }) do
-        if piece then
-            pcall(UIButtons.SetAlphaIntensity, piece, alpha, alpha)
-        end
+        UIButtons.ChangeAlpha(g.info[i], alpha)
     end
 end
 
-local function next_slot_triplet()
-    str_bank_idx = (str_bank_idx + 1) % STR_BANK_COUNT
-    local base = STR_BASE_SLOT + (str_bank_idx * 3)
+local function next_slot_triplet(st)
+    st.str_bank_idx = (st.str_bank_idx + 1) % STR_BANK_COUNT
+    local base = STR_BASE_SLOT + (st.str_bank_idx * 3)
     return base, base + 1, base + 2
 end
 
@@ -267,123 +383,110 @@ local function set_dynamic_text(gadget_id, slot_idx, str_val)
 end
 
 function Banner.refresh_strings()
-    -- Subscreens like SpWrecked.lua and Paused.lua call UISystem.ClearStringStore() on exit,
-    -- wiping C_StringStore slots to "<<Not set>>". Rotating to the next STR_ bank forces
-    -- both C_StringStore and C_XtGadget::ChangeText to re-resolve immediately.
-    if not (gadgets and gadgets.t0) then
+    local st = B
+    local g = st and st.gadgets
+    if not (g and g.t0) then
         return
     end
-    local s_title, s_line1, s_line2 = next_slot_triplet()
-    if gadgets.cur_title then
-        pcall(set_dynamic_text, gadgets.txt, s_title, gadgets.cur_title)
+    local s_title, s_line1, s_line2 = next_slot_triplet(st)
+    if g.cur_title then
+        pcall(set_dynamic_text, g.txt, s_title, g.cur_title)
     end
-    if gadgets.cur_line1 and gadgets.lines >= 1 then
-        pcall(set_dynamic_text, gadgets.info[1], s_line1, gadgets.cur_line1)
+    if g.cur_line1 and g.lines >= 1 then
+        pcall(set_dynamic_text, g.info[1], s_line1, g.cur_line1)
     end
-    if gadgets.cur_line2 and gadgets.lines >= 2 then
-        pcall(set_dynamic_text, gadgets.info[2], s_line2, gadgets.cur_line2)
+    if g.cur_line2 and g.lines >= 2 then
+        pcall(set_dynamic_text, g.info[2], s_line2, g.cur_line2)
     end
 end
 
-local function play_sound_for(kind)
+local function play_sound_for(st, kind)
     if type(UISystem) ~= "table" or type(UIEnums) ~= "table" or type(UIEnums.SoundEffect) ~= "table" then
         return
     end
-    local sfx_name = SOUND_BY_KIND[kind] or "Forward"
-    local sfx_id = UIEnums.SoundEffect[sfx_name]
+    local sfx_tbl = UIEnums.SoundEffect
+    local sfx_name = st.sound_by_kind[kind] or "Forward"
+    local sfx_id = sfx_tbl[sfx_name]
+    if not sfx_id and kind == "trap" then
+        sfx_id = sfx_tbl.Error or sfx_tbl.Backward or sfx_tbl.Forward
+    end
     if sfx_id then
         pcall(UISystem.PlaySound, sfx_id)
     end
 end
 
 function Banner.hide()
-    if gadgets and gadgets.t0 then
-        pcall(UIButtons.SetActive, gadgets.bg, false)
-        if gadgets.accent then
-            pcall(UIButtons.SetActive, gadgets.accent, false)
-        end
-        for _, sw in ipairs(gadgets.swirls or {}) do
-            pcall(UIButtons.SetActive, sw.id, false)
-            sw.t0 = nil
-        end
-        pcall(UIButtons.SetActive, gadgets.txt, false)
-        for i = 1, INFO_LINES do
-            pcall(UIButtons.SetActive, gadgets.info[i], false)
-        end
-        gadgets.t0 = nil
-        gadgets.cur_title = nil
-        gadgets.cur_line1 = nil
-        gadgets.cur_line2 = nil
+    local st = B
+    local g = st and st.gadgets
+    if g and g.t0 then
+        deactivate_gadgets(g)
+        g.t0 = nil
+        g.cur_item = nil
+        g.cur_title = nil
+        g.cur_line1 = nil
+        g.cur_line2 = nil
     end
 end
 
 function Banner.drop()
-    if gadgets then
-        for _, sw in ipairs(gadgets.swirls or {}) do
-            pcall(UIButtons.SetActive, sw.id, false)
-        end
-        if gadgets.accent then
-            pcall(UIButtons.SetActive, gadgets.accent, false)
-        end
-        if gadgets.bg then
-            pcall(UIButtons.SetActive, gadgets.bg, false)
-        end
-        if gadgets.txt then
-            pcall(UIButtons.SetActive, gadgets.txt, false)
-        end
-        for i = 1, INFO_LINES do
-            if gadgets.info[i] then
-                pcall(UIButtons.SetActive, gadgets.info[i], false)
-            end
-        end
+    local st = B
+    if not st then
+        return
     end
-    gadgets = nil
+    local g = st.gadgets
+    if g then
+        local on_end = st.flicker[#st.flicker - 1]
+        local min_seen = on_end + ((g.hold or HOLD) * 0.75)
+        if g.t0 and g.cur_item and (st.clock - g.t0) < min_seen then
+            st.q_head = st.q_head - 1
+            st.queue[st.q_head] = g.cur_item
+        end
+        deactivate_gadgets(g)
+    end
+    st.gadgets = nil
 end
 
 function Banner.set_hud_ready(ready)
+    local st = ensure_banner()
     if ready then
-        menu_ready = false
+        st.menu_ready = false
         Banner.drop()
-    elseif hud_ready then
+        st.hud_intro_until = st.clock + HUD_START_DELAY
+    elseif st.hud_ready then
         Banner.drop()
     end
-    hud_ready = ready
+    st.hud_ready = (ready == true)
 end
 
 function Banner.set_menu_ready(ready)
-    if hud_ready and ready then
+    local st = ensure_banner()
+    if st.hud_ready and ready then
         return
     end
     Banner.drop()
-    menu_ready = (ready == true)
+    st.menu_ready = (ready == true)
 end
 
-function Banner.enqueue(title, line1, line2, kind, hold_override)
-    if not queue then
-        queue = {}
-        q_head = 1
-        q_tail = 0
-    end
+function Banner.enqueue(title, line1, line2, kind, hold_override, allow_duplicate)
+    local st = ensure_banner()
     local norm_title = tostring(title or "ARCHIPELAGO")
     local norm_l1 = line1 and tostring(line1) or nil
     local norm_l2 = line2 and tostring(line2) or nil
 
-    -- Coalesce consecutive duplicate notifications so spam-pressing hotkeys never clogs the queue
-    if q_tail >= q_head and queue[q_tail] then
-        local last = queue[q_tail]
+    if not allow_duplicate and st.q_tail >= st.q_head and st.queue[st.q_tail] then
+        local last = st.queue[st.q_tail]
         if last.title == norm_title and last.line1 == norm_l1 and last.line2 == norm_l2 then
             return
         end
     end
 
-    -- Keep up to 10 notifications queued so bursts of items received in menus/post-race all display cleanly!
-    while (q_tail - q_head + 1) >= 10 do
-        queue[q_head] = nil
-        q_head = q_head + 1
+    while (st.q_tail - st.q_head + 1) >= 48 do
+        st.queue[st.q_head] = nil
+        st.q_head = st.q_head + 1
     end
 
-    q_tail = q_tail + 1
-    queue[q_tail] = {
+    st.q_tail = st.q_tail + 1
+    st.queue[st.q_tail] = {
         title = norm_title,
         line1 = norm_l1,
         line2 = norm_l2,
@@ -392,177 +495,241 @@ function Banner.enqueue(title, line1, line2, kind, hold_override)
     }
 end
 
-local function show_now(item)
-    if not hud_ready and not menu_ready then
+local function safe_measured_text_width(gadget_id, char_count)
+    local est = char_count * 7.0
+    if type(UIButtons.GetStaticTextLength) ~= "function" then
+        return est
+    end
+    local ok_w, raw_w = pcall(UIButtons.GetStaticTextLength, gadget_id)
+    if not ok_w or type(raw_w) ~= "number" or raw_w <= 0.0 or raw_w > 460.0 then
+        return est
+    end
+    -- Clamp against anomalous uninitialized font metrics so a box can never blow up screen-wide
+    local max_reasonable = math.max(120.0, char_count * 9.5 + 24.0)
+    return math.min(raw_w, max_reasonable)
+end
+
+local function trigger_private_swirl(g, st, kind, colour)
+    if not g.swirls or #g.swirls == 0 then
+        return
+    end
+    local preferred_role = (kind == "trap") and "fail" or "win"
+    local chosen = nil
+    for pass = 1, 2 do
+        for i = 1, #g.swirls do
+            local sw = g.swirls[i]
+            local role_ok = (pass == 2) or (sw.role == preferred_role)
+            if role_ok and (not sw.t0 or (st.clock - sw.t0) > SWIRL_LEN) then
+                chosen = sw
+                break
+            end
+        end
+        if chosen then
+            break
+        end
+    end
+    if not chosen then
+        return
+    end
+
+    chosen.t0 = st.clock
+    pcall(UIButtons.ChangeColour, chosen.id, colour)
+    pcall(UIButtons.SetActive, chosen.id, true)
+    pcall(UIButtons.ChangePosition, chosen.id, chosen.home[1] + SW_X, chosen.home[2] + SW_Y, chosen.home[3])
+    pcall(UIButtons.ChangeScale, chosen.id, SW_SCALE, SW_SCALE, 1.0)
+    -- CRITICAL: Use `PrivateTimeLineActive` (with `recurse = true`), NEVER global `TimeLineActive`!
+    -- Global `TimeLineActive("fan_demand_win_on")` broadcasts to Blur's own `C_HudFanDemand` panel and hides it!
+    if type(UIButtons.PrivateTimeLineActive) == "function" then
+        pcall(UIButtons.PrivateTimeLineActive, chosen.id, chosen.label, true, 0.0, true)
+    end
+end
+
+local function show_now(st, item)
+    if not st.hud_ready and not st.menu_ready then
         return false
     end
-    local target_mode = hud_ready and "hud" or "menu"
+    if st.hud_ready and st.clock < (st.hud_intro_until or 0.0) then
+        return false
+    end
+
+    local target_mode = st.hud_ready and "hud" or "menu"
+    if st.fn_ensure_textures then
+        pcall(st.fn_ensure_textures)
+    end
+    local created_g = nil
     local ok = pcall(function()
-        if gadgets and (gadgets.mode ~= target_mode or (gadgets.bg and not UIButtons.GetType(gadgets.bg))) then
-            gadgets = nil
+        local g = st.gadgets
+        if g and (g.mode ~= target_mode or (g.bg and not UIButtons.GetType(g.bg))) then
+            deactivate_gadgets(g)
+            st.gadgets = nil
+            g = nil
         end
-        if not gadgets then
-            gadgets = (target_mode == "hud") and build_hud_gadgets() or build_menu_gadgets()
+        if not g then
+            g = build_card_gadgets(target_mode)
+            created_g = g
+            st.gadgets = g
         end
-        if not gadgets then
+        if not g then
             error("Banner gadgets not ready")
         end
 
-        local s_title, s_line1, s_line2 = next_slot_triplet()
-        local colour = COLOURS[item.kind] or COLOURS.useful
-        gadgets.cur_title = item.title
-        gadgets.cur_line1 = nil
-        gadgets.cur_line2 = nil
-        set_dynamic_text(gadgets.txt, s_title, item.title)
-        pcall(UIButtons.ChangeColour, gadgets.txt, colour)
-        if gadgets.accent then
-            pcall(UIButtons.ChangeColour, gadgets.accent, colour)
+        local s_title, s_line1, s_line2 = next_slot_triplet(st)
+        local colour = st.colours[item.kind] or st.colours.useful
+        g.cur_title = item.title
+        g.cur_line1 = nil
+        g.cur_line2 = nil
+        set_dynamic_text(g.txt, s_title, item.title)
+        pcall(UIButtons.ChangeColour, g.txt, colour)
+        if g.accent then
+            pcall(UIButtons.ChangeColour, g.accent, colour)
         end
 
-        gadgets.lines = 0
         local lines = { item.line1, item.line2 }
         local slots = { s_line1, s_line2 }
-
-        if gadgets.mode == "menu" then
-            local max_chars = #tostring(item.title)
-            for i = 1, INFO_LINES do
-                local txt = lines[i]
-                if txt and txt ~= "" then
-                    gadgets.lines = i
-                    if i == 1 then
-                        gadgets.cur_line1 = txt
-                    else
-                        gadgets.cur_line2 = txt
-                    end
-                    set_dynamic_text(gadgets.info[i], slots[i], txt)
-                    if #txt > max_chars then
-                        max_chars = #txt
-                    end
-                    UIButtons.SetActive(gadgets.info[i], true)
+        g.lines = 0
+        local max_chars = #tostring(item.title)
+        for i = 1, INFO_LINES do
+            local txt = lines[i]
+            if txt and txt ~= "" then
+                g.lines = i
+                if i == 1 then
+                    g.cur_line1 = txt
                 else
-                    UIButtons.SetActive(gadgets.info[i], false)
+                    g.cur_line2 = txt
                 end
-            end
-            local measured_w = (UIButtons.GetStaticTextLength(gadgets.txt) or 0)
-            for i = 1, gadgets.lines do
-                local lw = UIButtons.GetStaticTextLength(gadgets.info[i]) or 0
-                if lw > measured_w then
-                    measured_w = lw
+                set_dynamic_text(g.info[i], slots[i], txt)
+                if #txt > max_chars then
+                    max_chars = #txt
                 end
-            end
-            local est_w = math.max(measured_w + 28.0, max_chars * 7.2 + 28.0)
-            local box_w = math.min(560.0, math.max(MENU_WIDTH_MIN, est_w))
-            local box_h = 28.0 + gadgets.lines * MENU_LINE_GAP
-            gadgets.h = box_h
-            UIButtons.ChangeSize(gadgets.bg, box_w, box_h)
-            if gadgets.accent then
-                UIButtons.ChangeSize(gadgets.accent, MENU_ACCENT_W, box_h)
-                UIButtons.SetActive(gadgets.accent, true)
-            end
-        else
-            local w = (UIButtons.GetStaticTextLength(gadgets.txt) or 0) * TITLE_SCALE
-            for i = 1, INFO_LINES do
-                local txt = lines[i]
-                if txt and txt ~= "" then
-                    gadgets.lines = i
-                    if i == 1 then
-                        gadgets.cur_line1 = txt
-                    else
-                        gadgets.cur_line2 = txt
-                    end
-                    set_dynamic_text(gadgets.info[i], slots[i], txt)
-                    w = math.max(w, (UIButtons.GetStaticTextLength(gadgets.info[i]) or 0) * SUB_SCALE)
-                    UIButtons.SetActive(gadgets.info[i], true)
-                else
-                    UIButtons.SetActive(gadgets.info[i], false)
-                end
-            end
-
-            w = math.max(WIDTH_MIN, w * WIDTH_K + WIDTH_PAD)
-            UIButtons.ChangeSize(gadgets.bg, w, gadgets.h)
-            if gadgets.mid then
-                UIButtons.ChangeSize(gadgets.mid, w, MID_MIN + LINE_DY * gadgets.lines)
-            end
-            if gadgets.bottom then
-                UIButtons.ChangeSize(gadgets.bottom, w, gadgets.h)
+                UIButtons.SetActive(g.info[i], true)
+            else
+                UIButtons.SetActive(g.info[i], false)
             end
         end
 
-        gadgets.t0 = clock
-        gadgets.hold = item.hold or HOLD
-        place_banner(0.0, 0.0)
-        UIButtons.SetActive(gadgets.bg, true)
-        UIButtons.SetActive(gadgets.txt, true)
-
-        for _, sw in ipairs(gadgets.swirls) do
-            if not sw.t0 or (clock - sw.t0) > SWIRL_LEN then
-                sw.t0 = clock
-                pcall(UIButtons.ChangeColour, sw.id, colour)
-                UIButtons.SetActive(sw.id, true)
-                pcall(UIButtons.ChangePosition, sw.id, sw.home[1] + SW_X, sw.home[2] + SW_Y, sw.home[3])
-                pcall(UIButtons.ChangeScale, sw.id, SW_SCALE, SW_SCALE, 1.0)
-                pcall(UIButtons.TimeLineActive, sw.label, true, 0.0)
-                break
+        local measured_w = safe_measured_text_width(g.txt, #tostring(item.title))
+        for i = 1, g.lines do
+            local txt = lines[i] or ""
+            local lw = safe_measured_text_width(g.info[i], #txt)
+            if lw > measured_w then
+                measured_w = lw
             end
+        end
+
+        local txt_dx = g.txt_dx or TEXT_OFFSET_X
+        local est_w = txt_dx + math.max(measured_w, max_chars * 6.8) + CARD_RIGHT_PAD
+        local box_w = math.min(CARD_WIDTH_MAX, math.max(CARD_WIDTH_MIN, est_w))
+        local box_h = math.max(CARD_MIN_H, 26.0 + g.lines * CARD_LINE_GAP)
+        g.h = box_h
+
+        UIButtons.ChangeSize(g.bg, box_w, box_h)
+        if g.accent then
+            UIButtons.ChangeSize(g.accent, CARD_ACCENT_W, box_h)
+            UIButtons.SetActive(g.accent, true)
+        end
+
+        local icon_key = select_icon_key_for_kind(g, item.kind)
+        g.active_icon_key = icon_key
+        if g.icons then
+            for k, ic_id in pairs(g.icons) do
+                if ic_id then
+                    UIButtons.SetActive(ic_id, k == icon_key)
+                end
+            end
+        end
+
+        g.t0 = st.clock
+        g.hold = item.hold or HOLD
+        g.cur_item = item
+        place_banner(0.0, 0.0)
+        UIButtons.SetActive(g.bg, true)
+        UIButtons.SetActive(g.txt, true)
+
+        if g.mode == "hud" then
+            trigger_private_swirl(g, st, item.kind, colour)
         end
     end)
 
     if not ok then
-        gadgets = nil
+        if created_g then
+            deactivate_gadgets(created_g)
+        end
+        if st.gadgets then
+            deactivate_gadgets(st.gadgets)
+        end
+        st.gadgets = nil
         return false
     end
-    play_sound_for(item.kind)
+    play_sound_for(st, item.kind)
     return true
 end
 
 function Banner.tick()
-    clock = clock + (1.0 / 60.0)
-    if not hud_ready and not menu_ready then
+    local st = ensure_banner()
+    st.clock = st.clock + (1.0 / 60.0)
+    if not st.hud_ready and not st.menu_ready then
         return
     end
 
-    if not (gadgets and gadgets.t0) and queue and q_head <= q_tail then
-        local next_item = queue[q_head]
-        if show_now(next_item) then
-            queue[q_head] = nil
-            q_head = q_head + 1
-            if q_head > q_tail then
-                q_head = 1
-                q_tail = 0
+    if not (st.gadgets and st.gadgets.t0) and st.q_head <= st.q_tail then
+        local next_item = st.queue[st.q_head]
+        if show_now(st, next_item) then
+            st.queue[st.q_head] = nil
+            st.q_head = st.q_head + 1
+            if st.q_head > st.q_tail then
+                st.q_head = 1
+                st.q_tail = 0
             end
         end
     end
 
-    if not (gadgets and gadgets.t0) then
+    local g = st.gadgets
+    if not (g and g.t0) then
         return
+    end
+
+    -- Hide finished swirl trails cleanly after SWIRL_LEN elapses
+    if g.swirls then
+        for i = 1, #g.swirls do
+            local sw = g.swirls[i]
+            if sw and sw.t0 and (st.clock - sw.t0) > SWIRL_LEN then
+                pcall(UIButtons.SetActive, sw.id, false)
+                sw.t0 = nil
+            end
+        end
     end
 
     -- Periodically re-bind active strings on a fresh STR_ bank (~3x/sec) so C++ subscreens
     -- like SpWrecked/Paused calling ClearStringStore() on EndScreen recover almost instantly.
-    refresh_frame_counter = refresh_frame_counter + 1
-    if refresh_frame_counter >= 20 then
-        refresh_frame_counter = 0
+    st.refresh_frame_counter = st.refresh_frame_counter + 1
+    if st.refresh_frame_counter >= 20 then
+        st.refresh_frame_counter = 0
         Banner.refresh_strings()
     end
 
-    local t = clock - gadgets.t0
-    local hold_dur = gadgets.hold or HOLD
-    local on_end = FLICKER[#FLICKER - 1]
-    local slide_dist = (gadgets.mode == "menu") and MENU_SLIDE_DIST or SLIDE_DIST
+    local t = st.clock - g.t0
+    local hold_dur = g.hold or HOLD
+    local flk = st.flicker
+    local on_end = flk[#flk - 1]
 
-    -- Fast-forward current banner into smooth slide-out whenever newer notifications are waiting,
-    -- while keeping each notification comfortably readable on screen (~2.8s minimum)!
-    if queue and q_head <= q_tail and hold_dur > 2.80 then
-        local elapsed_hold = math.max(0.0, t - on_end)
-        hold_dur = math.min(hold_dur, math.max(2.80, elapsed_hold))
-        gadgets.hold = hold_dur
+    -- Adaptive hold pacing when notifications are waiting in the queue:
+    -- 2.2s per banner during bursts of 3+ post-race items, 2.8s when 1-2 are waiting.
+    local waiting_count = (st.q_head <= st.q_tail) and (st.q_tail - st.q_head + 1) or 0
+    if waiting_count > 0 then
+        local min_hold = (waiting_count >= 3) and 2.20 or 2.80
+        if hold_dur > min_hold then
+            local elapsed_hold = math.max(0.0, t - on_end)
+            hold_dur = math.min(hold_dur, math.max(min_hold, elapsed_hold))
+            g.hold = hold_dur
+        end
     end
+
     local ok = pcall(function()
         if t < on_end then
             local a = 0.0
-            for i = 1, #FLICKER - 1, 2 do
-                if FLICKER[i] <= t then
-                    a = FLICKER[i + 1]
+            for i = 1, #flk - 1, 2 do
+                if flk[i] <= t then
+                    a = flk[i + 1]
                 end
             end
             place_banner(0.0, a)
@@ -570,7 +737,7 @@ function Banner.tick()
             place_banner(0.0, 1.0)
         elseif t < on_end + hold_dur + SLIDE then
             local q = (t - on_end - hold_dur) / SLIDE
-            place_banner(-slide_dist * q * q, 1.0 - q)
+            place_banner(-CARD_SLIDE_DIST * q * q, 1.0 - q)
         else
             Banner.hide()
         end

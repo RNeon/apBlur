@@ -24,6 +24,7 @@ class BlurLocationData:
     car_list: tuple[int, ...] = ()
     demand_kind: str | None = None
     milestone_index: int | None = None
+    boss_mode: int | None = None
 
 
 KIND_LABELS: dict[str, str] = {
@@ -96,20 +97,43 @@ def build_locations() -> list[BlurLocationData]:
             )
         elif tier < 9:
             boss_name = TIERS[tier - 1]["boss_name"]
-            locs.append(
-                BlurLocationData(
-                    code=base_ev_code + 1,
-                    name=f"{series_label} - One-on-One vs {boss_name} Defeated",
-                    tier=tier,
-                    category="boss_defeated",
-                    event_slot=slot,
-                    sp_event_id=ev["sp_event_id"],
-                    event_kind=kind,
-                    car_restriction=ev["restriction"],
-                    car_class=ev["car_class"],
-                    car_list=tuple(ev["car_list"]),
-                )
+            three_reward_suffixes = (
+                (1, f"{series_label} - One-on-One vs {boss_name} Defeated"),
+                (2, f"{series_label} - One-on-One vs {boss_name}: Boss Car Prize"),
+                (3, f"{series_label} - One-on-One vs {boss_name}: Boss Mod Prize"),
             )
+            for offset, loc_name in three_reward_suffixes:
+                locs.append(
+                    BlurLocationData(
+                        code=base_ev_code + offset,
+                        name=loc_name,
+                        tier=tier,
+                        category="boss_defeated",
+                        event_slot=slot,
+                        sp_event_id=ev["sp_event_id"],
+                        event_kind=kind,
+                        car_restriction=ev["restriction"],
+                        car_class=ev["car_class"],
+                        car_list=tuple(ev["car_list"]),
+                        boss_mode=3,
+                    )
+                )
+            for light_idx in range(1, 9):
+                locs.append(
+                    BlurLocationData(
+                        code=base_ev_code + 10 + light_idx,
+                        name=f"{series_label} - One-on-One vs {boss_name}: Light {light_idx}",
+                        tier=tier,
+                        category="boss_defeated",
+                        event_slot=slot,
+                        sp_event_id=ev["sp_event_id"],
+                        event_kind=kind,
+                        car_restriction=ev["restriction"],
+                        car_class=ev["car_class"],
+                        car_list=tuple(ev["car_list"]),
+                        boss_mode=8,
+                    )
+                )
 
     for tier_info in TIERS:
         tier = tier_info["tier"]
