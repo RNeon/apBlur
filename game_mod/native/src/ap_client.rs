@@ -1103,7 +1103,7 @@ mod tests {
             _ => panic!("Expected compressed RoomInfo frame"),
         }
 
-        let connect_json = r#"[{"cmd":"Connect","game":"Blur","name":"Neon","password":"","items_handling":7,"tags":["AP","DeathLink"],"slot_data":true}]"#;
+        let connect_json = r#"[{"cmd":"Connect","game":"Blur","name":"Player1","password":"","items_handling":7,"tags":["AP","DeathLink"],"slot_data":true}]"#;
         client.send_text(connect_json).unwrap();
         server_handle.join().unwrap();
     }

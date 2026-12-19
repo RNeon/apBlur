@@ -84,7 +84,7 @@ if not exist "amax\plugins\archipelago\connection.cfg" (
         echo # apBlur - Archipelago Connection Config
         echo # Edit server/slot/password below ^(or press F4 in-game to reconnect^).
         echo server=localhost:38281
-        echo slot=Neon
+        echo slot=Player1
         echo password=
         echo auto_connect=1
         echo debug_hotkeys=0

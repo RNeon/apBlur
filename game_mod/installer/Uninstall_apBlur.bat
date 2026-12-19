@@ -21,12 +21,16 @@ for %%F in (
     "amax\plugins\archipelago\hud_banner.lua"
     "amax\plugins\archipelago\catalog.lua"
     "amax\plugins\archipelago\blur_ap.dll"
+    "amax\plugins\archipelago\icons\apIcon_fullcolor.png"
+    "amax\plugins\archipelago\icons\apIcon_cyan.png"
+    "amax\plugins\archipelago\icons\apIcon_gray.png"
 ) do (
     if exist "%%~F" (
         del /f /q "%%~F"
         echo   [REMOVED] %%~F
     )
 )
+if exist "amax\plugins\archipelago\icons" rmdir "amax\plugins\archipelago\icons" 2>nul
 
 echo.
 echo Note: amax\plugins\archipelago\connection.cfg and sessions\ were kept

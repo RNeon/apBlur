@@ -1368,7 +1368,7 @@ local function ensure_singleplayer_wrappers()
 
                 local u = trim_str(raw_u)
                 if u ~= "" and S and S.fn_connect then
-                    local cfg_srv, cfg_slot = "localhost:38281", "Neon"
+                    local cfg_srv, cfg_slot = "localhost:38281", "Player1"
                     if S.fn_detect_lang then
         local ok_l, detected = pcall(S.fn_detect_lang)
         if ok_l and (detected == "es" or detected == "en") then

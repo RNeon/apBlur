@@ -388,7 +388,7 @@ const DEFAULT_CFG_TEMPLATE: &str = "\
 # apBlur — Archipelago Connection Config
 # Edit server/slot/password below (or press F4 in-game to reconnect after saving).
 server=localhost:38281
-slot=Neon
+slot=Player1
 password=
 auto_connect=1
 debug_hotkeys=0
@@ -407,7 +407,7 @@ fn ensure_config_file() -> PathBuf {
 fn load_parsed_config() -> (String, String, String, bool, bool) {
     let path = ensure_config_file();
     let mut server = "localhost:38281".to_string();
-    let mut slot = "Neon".to_string();
+    let mut slot = "Player1".to_string();
     let mut password = String::new();
     let mut auto_connect = true;
     let mut debug_hotkeys = false;
@@ -800,7 +800,7 @@ pub unsafe extern "C" fn luaopen_archipelago_blur_ap(l: *mut LuaState) -> c_int 
     register_all_globals(l);
 
     let (_, boot_slot, _, _, _) = load_parsed_config();
-    if !boot_slot.trim().is_empty() {
+    if !boot_slot.trim().is_empty() && boot_slot.trim() != "Player1" {
         memory::set_player_display_name(&boot_slot);
     }
     let detected_lang = detect_game_language();

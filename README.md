@@ -1,6 +1,6 @@
 # apBlur — Blur (PC v1.2) × Archipelago Multiworld Randomizer
 
-*[Español](#español) · [English](#english) · [Uso de IA / AI Disclosure](#transparencia-sobre-uso-de-ia--ai-assistance-disclosure) · [Créditos / Credits](#créditos-y-agradecimientos--credits--acknowledgements)*
+*[Español](#español) · [English](#english) · [Uso de IA / AI Usage](#nota-sobre-uso-de-ia--ai-usage) · [Créditos / Credits](#créditos-y-agradecimientos--credits--acknowledgements)*
 
 ---
 
@@ -115,7 +115,7 @@ python tools/build_release.py
 
 ---
 
-## Transparencia sobre Uso de IA / AI Assistance Disclosure
+## Nota sobre Uso de IA / AI Usage
 
 - **Español:** **apBlur** nació como un proyecto experimental. El diseño general del randomizer, las reglas de progresión y opciones del YAML, los iconos personalizados de notificación, los ajustes de balance y todas las pruebas dentro del juego fueron dirigidos y validados manualmente por el autor (**Neon**). Para hacer viable la integración, se utilizó de forma extensiva asistencia de IA (**Google Gemini**) tanto en el análisis e ingeniería inversa de `Blur.exe` (tablas virtuales C++, estructuras de memoria y enlaces Lua 5.1) como en la escritura de código en Rust (`blur_ap.dll`), Lua y Python (`worlds/blur`).
 - **English:** **apBlur** started as an experimental project. The overall randomizer design, progression rules and YAML options, custom notification icons, balance tuning, and all in-game playtesting were directed and verified manually by the author (**Neon**). AI assistance (**Google Gemini**) was used extensively throughout development to analyze and reverse-engineer `Blur.exe` (C++ vtables, memory structures, and Lua 5.1 bindings) and to write code across the Rust (`blur_ap.dll`), Lua, and Python (`worlds/blur`) components.
