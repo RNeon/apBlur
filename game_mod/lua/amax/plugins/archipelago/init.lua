@@ -14,7 +14,7 @@ local M = {
     info = {
         name = "Archipelago",
         description = "Blur x Archipelago Multiworld Randomizer",
-        version = 0.2,
+        version = "0.2.2",
     },
 }
 
@@ -98,8 +98,13 @@ local function ensure_state()
         fn_grant_career_fans = BlurAP_GrantCareerFans,
         fn_ensure_ui_textures = BlurAP_EnsureUiTextures,
         fn_set_mystery_pickups = BlurAP_SetMysteryPickups,
+        fn_mark_tutorials_played = BlurAP_MarkTutorialsPlayed,
 
         -- Wrapped game functions
+        orig_amax_pob = nil,
+        installed_amax_pob = nil,
+        orig_amax_can_play_vid = nil,
+        installed_amax_can_play_vid = nil,
         orig_sp_game_info = nil,
         orig_sp_tier_info = nil,
         orig_sp_event_info = nil,
@@ -121,10 +126,11 @@ local function ensure_state()
         orig_net_start_conn = nil,
         installed_net_start_conn = nil,
         installed_netlogin_login = nil,
-        installed_init_wrapper = nil,
-        installed_postinit_wrapper = nil,
-        installed_frame_wrapper = nil,
-        installed_msg_wrapper = nil,
+        init_hook_installed = false,
+        postinit_hook_installed = false,
+        frame_hook_installed = false,
+        msg_hook_installed = false,
+        screen_stack = {},
 
         -- Runtime state
         in_race = false,
@@ -178,6 +184,7 @@ local function ensure_state()
         cfg_bosses_goal = 0,
         cfg_boss_checks = 3,
         cfg_mystery_pickups = 0,
+        cfg_skip_tutorials = true,
         defeated_bosses_count = 0,
         cfg_rand_powerups = true,
         cfg_rand_slots = true,
@@ -484,6 +491,10 @@ local function sync_career_unlocks()
         pcall(S.fn_sync_boss_demands)
     end
 
+    if S.cfg_skip_tutorials and S.fn_mark_tutorials_played then
+        pcall(S.fn_mark_tutorials_played)
+    end
+
     if S.starter_veh_id and S.orig_sp_game_info and type(SinglePlayer) == "table" and type(SinglePlayer.GameSetLastVehicle) == "function" then
         local ok_gi, gi = pcall(S.orig_sp_game_info)
         if ok_gi and type(gi) == "table" then
@@ -646,18 +657,18 @@ local function scan_and_send_checks()
         local progress_line
         if (tonumber(S.cfg_bosses_goal) or 0) > 0 then
             progress_line = string.format(
-                tr("Lights: %d/%d | Bosses: %d/%d", "Luces: %d/%d | Jefes: %d/%d"),
+                tr("%d/%d Lights | %d/%d Bosses", "%d/%d Luces | %d/%d Jefes"),
                 S.ap_lights,
                 S.cfg_lights_goal,
                 S.defeated_bosses_count or 0,
                 S.cfg_bosses_goal
             )
         else
-            progress_line = tr("AP Lights: ", "Luces AP: ") .. tostring(S.ap_lights) .. " / " .. tostring(S.cfg_lights_goal)
+            progress_line = string.format(tr("%d / %d Lights", "%d / %d Luces"), S.ap_lights, S.cfg_lights_goal)
         end
         Banner.enqueue(
             tr("CHECK SENT!", "CHECK ENVIADO!"),
-            tostring(#newly_found) .. tr(" location(s) completed", " ubicacion(es) completada(s)"),
+            tostring(#newly_found) .. tr(" check(s) completed", " check(s) completado(s)"),
             progress_line,
             "info"
         )
@@ -683,13 +694,13 @@ local function execute_trap_now(trap)
         Banner.enqueue(trap_hdr, tr("Shock Field!", "Campo de Rayo!"), sender_line, "trap")
     elseif k == "phantom_ram" and S.fn_phantom_ram then
         pcall(S.fn_phantom_ram, p_idx, 35)
-        Banner.enqueue(trap_hdr, "Phantom Ram (-35% HP)!", sender_line, "trap")
+        Banner.enqueue(trap_hdr, "Phantom Ram!", sender_line, "trap")
     elseif k == "mine_blast" and S.fn_mine_blast then
         pcall(S.fn_mine_blast, p_idx, 14)
         Banner.enqueue(trap_hdr, tr("Surprise Mine!", "Mina Sorpresa!"), sender_line, "trap")
     elseif k == "one_hit" and S.fn_one_hit then
         pcall(S.fn_one_hit, p_idx)
-        Banner.enqueue(tr("CRITICAL TRAP!", "TRAMPA CRITICA!"), tr("Car at 1-Hit HP!", "Auto a 1-Hit de Vida!"), sender_line, "trap")
+        Banner.enqueue(tr("CRITICAL TRAP!", "TRAMPA CRITICA!"), tr("1-Hit Warning!", "Auto a 1 Golpe!"), sender_line, "trap")
     elseif k == "speed_brake" and S.fn_speed_brake then
         pcall(S.fn_speed_brake, p_idx)
         Banner.enqueue(trap_hdr, "Speed Brake!", sender_line, "trap")
@@ -766,7 +777,7 @@ local function execute_assist_now(assist)
         if not ok or not applied then
             return false
         end
-        Banner.enqueue(hdr, tr("Instant Repair (100% HP)!", "Reparacion Instantanea (100% Vida)!"), sender_line, "useful")
+        Banner.enqueue(hdr, tr("Instant Repair!", "Reparacion Instantanea!"), sender_line, "useful")
     elseif k == "random_powerup" and S.fn_grant_bonus_perk then
         if not assist.chosen_perk then
             assist.chosen_perk = pick_random_powerup_key()
@@ -850,7 +861,8 @@ local function reset_ap_inventory_for_slot_cfg(
     tier_step_div,
     bosses_goal,
     boss_checks,
-    mystery_pickups
+    mystery_pickups,
+    skip_tutorials
 )
     S.cfg_lights_goal = tonumber(lights_goal) or 180
     S.cfg_rand_powerups = (tonumber(rand_pu) or 1) ~= 0
@@ -866,6 +878,7 @@ local function reset_ap_inventory_for_slot_cfg(
     S.cfg_bosses_goal = math.max(0, math.min(8, tonumber(bosses_goal) or 0))
     S.cfg_boss_checks = tonumber(boss_checks) or 1
     S.cfg_mystery_pickups = math.max(0, math.min(2, tonumber(mystery_pickups) or 0))
+    S.cfg_skip_tutorials = (tonumber(skip_tutorials) or 1) ~= 0
 
     S.ap_lights = 0
     S.ap_bonus_slots = 0
@@ -905,12 +918,13 @@ local function reset_ap_inventory_for_slot_cfg(
 
     log(
         string.format(
-            "Configured AP slot: goal=%d lights (step_div=%d, bosses_req=%d, boss_checks=%d, mystery_pads=%d), starter='%s' (id=%s), rand_ev=%s, rand_pu=%s, rand_slots=%s, demands=%s, ranks=%s, track_fd=%s (cur=%d), deathlink=%s",
+            "Configured AP slot: goal=%d lights (step_div=%d, bosses_req=%d, boss_checks=%d, mystery_pads=%d, skip_tut=%s), starter='%s' (id=%s), rand_ev=%s, rand_pu=%s, rand_slots=%s, demands=%s, ranks=%s, track_fd=%s (cur=%d), deathlink=%s",
             S.cfg_lights_goal,
             S.cfg_tier_step_div,
             S.cfg_bosses_goal,
             S.cfg_boss_checks,
             S.cfg_mystery_pickups,
+            tostring(S.cfg_skip_tutorials),
             S.cfg_starter_car,
             tostring(S.starter_veh_id),
             tostring(S.cfg_rand_events),
@@ -941,7 +955,7 @@ local function handle_received_item(idx, item_id, sender)
     if cat == "light" then
         S.ap_lights = S.ap_lights + (entry.lights or 1)
         sync_lights_display()
-        line2 = string.format(tr("Total Lights: %d / %d (%s)", "Total Luces: %d / %d (%s)"), S.ap_lights, S.cfg_lights_goal, tostring(sender))
+        line2 = string.format(tr("%d / %d Lights (%s)", "%d / %d Luces (%s)"), S.ap_lights, S.cfg_lights_goal, tostring(sender))
     elseif cat == "car" and entry.meta_id then
         S.unlocked_cars[entry.meta_id] = true
     elseif cat == "powerup" and entry.powerup_key then
@@ -951,7 +965,7 @@ local function handle_received_item(idx, item_id, sender)
         S.ap_bonus_slots = S.ap_bonus_slots + 1
         apply_powerup_and_slot_locks()
         banner_kind = "useful"
-        line2 = string.format(tr("Capacity: %d / 3 Slots", "Capacidad: %d / 3 Slots"), S.current_max_slots)
+        line2 = string.format("%d / 3 Slots (%s)", S.current_max_slots, tostring(sender))
     elseif cat == "boss_pass" and entry.meta_id then
         S.unlocked_boss_passes[entry.meta_id] = true
     elseif cat == "boss_mod" and entry.meta_id then
@@ -960,6 +974,7 @@ local function handle_received_item(idx, item_id, sender)
     elseif cat == "filler" then
         banner_kind = "useful"
         local fan_amt = tonumber(entry.fans) or 500
+        line1 = string.format("+%d Fans", fan_amt)
         if is_new then
             local banked_live = false
             if S.in_race and S.race_active_timer >= 1.5 and S.fn_grant_race_fans then
@@ -967,14 +982,7 @@ local function handle_received_item(idx, item_id, sender)
                 local ok_rf, ok_bank = pcall(S.fn_grant_race_fans, p_idx, fan_amt)
                 banked_live = (ok_rf and ok_bank == true)
             end
-            if banked_live then
-                line1 = string.format(tr("+%d Fans (In-Race!)", "+%d Fans (En carrera!)"), fan_amt)
-                line2 = tr("Added to current event & Career (", "Sumados a la prueba y Carrera (") .. tostring(sender or "Multiworld") .. ")"
-            elseif S.in_race or S.loading_into_race then
-                S.pending_fans_to_grant = S.pending_fans_to_grant + fan_amt
-                line1 = string.format(tr("+%d Fans (In-Race!)", "+%d Fans (En carrera!)"), fan_amt)
-                line2 = tr("Adding to current event (", "Sumando a la prueba actual (") .. tostring(sender or "Multiworld") .. ")"
-            else
+            if not banked_live then
                 S.pending_fans_to_grant = S.pending_fans_to_grant + fan_amt
             end
         end
@@ -999,7 +1007,7 @@ local function handle_received_item(idx, item_id, sender)
                 Banner.enqueue(
                     tr("HELPER RECEIVED!", "AYUDA RECIBIDA!"),
                     line1,
-                    tr("Queued for your next race (", "Lista para tu proxima carrera (") .. tostring(sender or "Multiworld") .. ")",
+                    tr("Next race (", "Proxima carrera (") .. tostring(sender or "Multiworld") .. ")",
                     "useful",
                     nil,
                     true
@@ -1011,7 +1019,7 @@ local function handle_received_item(idx, item_id, sender)
             Banner.enqueue(
                 tr("TRAP RECEIVED!", "TRAMPA RECIBIDA!"),
                 line1,
-                tr("Queued for your next race (", "En cola para tu proxima carrera (") .. tostring(sender or "Multiworld") .. ")",
+                tr("Next race (", "Proxima carrera (") .. tostring(sender or "Multiworld") .. ")",
                 "trap",
                 nil,
                 true
@@ -1064,7 +1072,8 @@ local function handle_native_event(evt_line)
             parts[12],
             parts[13],
             parts[14],
-            parts[15]
+            parts[15],
+            parts[16]
         )
     elseif kind == "CHECKED" then
         local loc_id = tonumber(parts[2])
@@ -1179,7 +1188,43 @@ local function connect_from_config(manual_trigger)
     pcall(S.fn_connect, server, slot, password)
 end
 
+local function is_tutorial_or_demo_video_bit(v)
+    local b = tonumber(v)
+    if not b then
+        return false
+    end
+    -- Exact 12 tutorial & mode/fan demonstration bits (`0x0001..0x0200`, `0x8000`, `0x10000`),
+    -- excluding `end_of_game` (`0x2000`, `0x4000`) and `tier/boss` (`0x0400`, `0x0800`, `0x1000`).
+    return (b >= 1 and b <= 512) or b == 32768 or b == 65536
+end
+
 local function ensure_singleplayer_wrappers()
+    if type(Amax) == "table" then
+        if type(Amax.CanShowPreviouslyOnBlur) == "function" and Amax.CanShowPreviouslyOnBlur ~= S.installed_amax_pob then
+            S.orig_amax_pob = S.orig_amax_pob or Amax.CanShowPreviouslyOnBlur
+            local pob_wrapper = function(...)
+                return false
+            end
+            Amax.CanShowPreviouslyOnBlur = pob_wrapper
+            S.installed_amax_pob = pob_wrapper
+        end
+
+        if type(Amax.CanPlayGameModeVideo) == "function" and Amax.CanPlayGameModeVideo ~= S.installed_amax_can_play_vid then
+            S.orig_amax_can_play_vid = S.orig_amax_can_play_vid or Amax.CanPlayGameModeVideo
+            local vid_wrapper = function(video_enum, ...)
+                if S and S.ap_active and S.cfg_skip_tutorials and is_tutorial_or_demo_video_bit(video_enum) then
+                    if type(Amax.SetVideoPlayedBitInProfile) == "function" then
+                        pcall(Amax.SetVideoPlayedBitInProfile, video_enum)
+                    end
+                    return false
+                end
+                return S.orig_amax_can_play_vid(video_enum, ...)
+            end
+            Amax.CanPlayGameModeVideo = vid_wrapper
+            S.installed_amax_can_play_vid = vid_wrapper
+        end
+    end
+
     if type(SinglePlayer) == "table" then
         if type(SinglePlayer.EventInfo) == "function" and not S.orig_sp_event_info then
             S.orig_sp_event_info = SinglePlayer.EventInfo
@@ -1926,15 +1971,17 @@ local function ensure_hooks()
     ensure_state()
     ensure_singleplayer_wrappers()
     ensure_net_service_wrapper()
-    if type(Init_Wrapper) == "function" and Init_Wrapper ~= S.installed_init_wrapper then
+    if not S.init_hook_installed and type(Init_Wrapper) == "function" then
+        S.init_hook_installed = true
         local orig_init = Init_Wrapper
-        local wrapper = function(...)
-            local r = orig_init(...)
+        Init_Wrapper = function(...)
+            local ok, r = pcall(orig_init, ...)
             pcall(patch_garage_boss_mods)
+            if not ok then
+                error(r, 0)
+            end
             return r
         end
-        Init_Wrapper = wrapper
-        S.installed_init_wrapper = wrapper
     end
     if not S.postinit_hook_installed and type(PostInit_Wrapper) == "function" then
         S.postinit_hook_installed = true
@@ -1948,8 +1995,11 @@ local function ensure_hooks()
         S.frame_hook_installed = true
         local orig_frame = FrameUpdate_Wrapper
         FrameUpdate_Wrapper = function(...)
-            local r = orig_frame(...)
+            local ok, r = pcall(orig_frame, ...)
             pcall(on_frame_tick)
+            if not ok then
+                error(r, 0)
+            end
             return r
         end
     end
@@ -1992,7 +2042,7 @@ local function maybe_apply_randomized_event()
 end
 
 local function is_menu_toast_screen(s)
-    if s == "" or s == "endscreen" then
+    if s == "" or s == "endscreen" or string.find(s, "popup", 1, true) then
         return false
     end
     if string.sub(s, 1, 8) == "loading\\" or string.sub(s, 1, 6) == "intro\\" or string.sub(s, 1, 8) == "profile\\" then
@@ -2001,8 +2051,11 @@ local function is_menu_toast_screen(s)
     if string.sub(s, 1, 7) == "ingame\\" then
         return false
     end
-    -- Skip 1-frame transient post-race pass-through screens so banners only render on real interactive screens!
-    if s == "singleplayer\\ingame\\spfinished.lua"
+    -- Skip post-race in-game overlays (`SinglePlayer\Ingame\...`, e.g. `SpFinished.lua` & `SpRaceAwards.lua`),
+    -- movie screens, and transient unlock pass-throughs so notifications never collide with overlay UI gadget pools
+    -- and instead display cleanly once back on real menu screens (`SpEventSelect.lua` / `SpMain.lua`)!
+    if string.sub(s, 1, 20) == "singleplayer\\ingame\\"
+        or s == "singleplayer\\spmoviescreen.lua"
         or s == "shared\\unlocks.lua"
         or s == "multiplayer\\ingame\\mpunlocks.lua"
     then
@@ -2011,10 +2064,22 @@ local function is_menu_toast_screen(s)
     return true
 end
 
-local function handle_screen_transition(screen, phase)
+local function handle_screen_transition(screen, phase, nav_kind)
     ensure_hooks()
-    Banner.refresh_strings()
     local s = string.lower(tostring(screen or ""))
+    if phase == "pre" then
+        if s == "endscreen" then
+            if #S.screen_stack > 1 then
+                S.screen_stack[#S.screen_stack] = nil
+            end
+        elseif s ~= "" then
+            if nav_kind == "push" then
+                S.screen_stack[#S.screen_stack + 1] = s
+            else
+                S.screen_stack = { s }
+            end
+        end
+    end
     local is_ingame = string.sub(s, 1, 7) == "ingame\\"
 
     if s == "account\\netlogin.lua" and phase == "post" then
@@ -2079,14 +2144,29 @@ local function handle_screen_transition(screen, phase)
         end
     end
 
-    -- Pause menu banners immediately on ANY non-subscreen `pre` transition (especially `LoadingUi.lua`
-    -- after `SpRaceAwards.lua`!) so notifications never tick away unseen behind loading screens!
-    if not is_ingame and s ~= "endscreen" and not string.find(s, "popup", 1, true) then
+    -- Drop active banner gadgets on ANY screen push/pop (including `EndScreen` & popups!)
+    -- so `Blur.exe` never recycles our `UIButtons` integer IDs into underlying screen widgets,
+    -- and restore `menu_ready` for the underlying screen when a pushed overlay pops via `EndScreen`!
+    if s == "endscreen" then
+        if S.in_race then
+            if phase == "post" then
+                Banner.refresh_strings()
+            end
+        else
+            Banner.drop()
+            if phase == "post" then
+                local top_s = S.screen_stack[#S.screen_stack] or ""
+                Banner.set_menu_ready(is_menu_toast_screen(top_s))
+            end
+        end
+    elseif not is_ingame then
         if phase == "pre" then
             Banner.set_menu_ready(false)
         elseif phase == "post" then
             Banner.set_menu_ready(is_menu_toast_screen(s))
         end
+    elseif s == "ingame\\paused.lua" and phase == "pre" then
+        Banner.set_hud_ready(false)
     end
 
     if string.find(s, "singleplayer\\", 1, true) or s == "shared\\garage.lua" then
@@ -2107,19 +2187,19 @@ local function handle_screen_transition(screen, phase)
 end
 
 function M.GoScreen(screen, _opts)
-    handle_screen_transition(screen, "pre")
+    handle_screen_transition(screen, "pre", "go")
 end
 
 function M.PushScreen(screen, _opts)
-    handle_screen_transition(screen, "pre")
+    handle_screen_transition(screen, "pre", "push")
 end
 
 function M.Post_GoScreen(screen, _opts)
-    handle_screen_transition(screen, "post")
+    handle_screen_transition(screen, "post", "go")
 end
 
 function M.Post_PushScreen(screen, _opts)
-    handle_screen_transition(screen, "post")
+    handle_screen_transition(screen, "post", "push")
 end
 
 function M.init()

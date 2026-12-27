@@ -276,7 +276,7 @@ impl WsClient {
              Sec-WebSocket-Key: {sec_key}\r\n\
              Sec-WebSocket-Version: 13\r\n\
              Sec-WebSocket-Extensions: permessage-deflate\r\n\
-             User-Agent: apBlur/0.2.1\r\n\r\n"
+             User-Agent: apBlur/0.2.2\r\n\r\n"
         );
         transport.write_all_retry(req.as_bytes())?;
 
@@ -892,6 +892,7 @@ fn handle_ap_packet(
                     .and_then(Value::as_i64)
                     .unwrap_or(0)
                     .clamp(0, 2);
+                let skip_tutorials = b_flag("skip_tutorials", true);
                 let starter_car = sd
                     .and_then(|v| v.get("starter_car"))
                     .and_then(Value::as_str)
@@ -917,7 +918,7 @@ fn handle_ap_packet(
                 }
 
                 let _ = evt_tx.send(format!(
-                    "SLOT_CFG\t{lights_goal}\t{rand_powerups}\t{rand_slots}\t{inc_demands}\t{death_link}\t{rand_events}\t{}\t{inc_fan_ranks}\t{inc_fan_demands}\t{}\t{tier_step_div}\t{bosses_goal}\t{boss_checks}\t{mystery_pickups}",
+                    "SLOT_CFG\t{lights_goal}\t{rand_powerups}\t{rand_slots}\t{inc_demands}\t{death_link}\t{rand_events}\t{}\t{inc_fan_ranks}\t{inc_fan_demands}\t{}\t{tier_step_div}\t{bosses_goal}\t{boss_checks}\t{mystery_pickups}\t{skip_tutorials}",
                     sanitize_field(starter_car),
                     sanitize_field(&event_order_csv),
                 ));

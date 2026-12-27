@@ -1,10 +1,10 @@
 from dataclasses import dataclass
-from Options import Choice, DeathLink, PerGameCommonOptions, Range, Toggle
+from Options import Choice, DeathLink, OptionGroup, PerGameCommonOptions, Range, Toggle
 
 
 class LightsForShowdown(Range):
-    """Number of Lights from the multiworld pool required to unlock the final Showdown 1-on-1.
-    Series 1 through 9 unlock progressively at 0/9 through 8/9 of this goal, leaving a final Light step between opening Series 9 and challenging the Showdown Boss."""
+    """Number of Lights required to unlock the final Showdown 1-on-1.
+    Series 1-9 unlock progressively across 9 steps (0/9 through 8/9 of this value)."""
     display_name = "Lights for Showdown"
     range_start = 50
     range_end = 450
@@ -12,8 +12,7 @@ class LightsForShowdown(Range):
 
 
 class BossesForShowdown(Range):
-    """Number of Rival Bosses (Series 1 through 8 One-on-Ones) that must be defeated, in addition to reaching Lights for Showdown, to unlock the final Showdown race.
-    Set to 8 to require defeating all Rival Bosses before the Showdown, or 0 to only require Lights."""
+    """Number of Rival Bosses (Series 1-8) that must also be defeated to unlock the final Showdown."""
     display_name = "Bosses Required for Showdown"
     range_start = 0
     range_end = 8
@@ -21,66 +20,53 @@ class BossesForShowdown(Range):
 
 
 class BossCheckCount(Choice):
-    """Number of location checks awarded when defeating each Rival Boss One-on-One (Series 1 through 8).
-    - three_rewards: 3 checks per Boss matching vanilla Blur's 3 boss rewards (Boss Defeated, Boss Car Prize, Boss Mod Prize).
-    - eight_lights: 8 checks per Boss matching the 8 Light icons displayed on the One-on-One event card."""
+    """Checks awarded for defeating each Rival Boss (Series 1-8).
+    - three_rewards: 3 checks per boss (Victory, Car, Mod).
+    - eight_lights: 8 checks per boss (matching the 8 UI lights)."""
     display_name = "Boss One-on-One Checks"
     option_three_rewards = 3
     option_eight_lights = 8
     default = 3
 
 
-class MysteryPickups(Choice):
-    """[EXPERIMENTAL] Replace static track power-up pads with Blur's multiplayer-style shuffling random pads (cycling across all 8 power-ups; you can still only pick up power-ups you have unlocked in Archipelago).
-    Checkpoint events always keep their vanilla Stopwatch and Nitro pads.
-    - off: Vanilla static power-up pads in all events.
-    - races_only: [Experimental] Enable shuffling random power-up pads in Races and Boss One-on-Ones.
-    - races_and_destruction: [Experimental] WARNING - Also replaces static Bolt pads in Destruction events with shuffling random pads! Destruction targets become much harder and chaotic when pads roll non-offensive items."""
-    display_name = "Mystery Power-up Pads (Experimental)"
-    option_off = 0
-    option_races_only = 1
-    option_races_and_destruction = 2
-    default = 0
-
-
 class RandomizeEvents(Toggle):
-    """Shuffle non-boss events across the 9 Career series."""
+    """Shuffle the 54 non-boss events across Series 1-9."""
     display_name = "Randomize Series Events"
     default = False
 
 
 class RandomizePowerups(Toggle):
-    """Shuffle the 8 race power-ups (Nitro, Bolt, Shunt, Barge, Shield, Repair, Mine, Shock) into the item pool."""
+    """Add the 8 race power-ups to the multiworld item pool."""
     display_name = "Randomize Power-ups"
     default = True
 
 
 class RandomizeItemSlots(Toggle):
-    """Start with 1 item slot and add Progressive Item Slot upgrades (up to 3 slots) to the multiworld."""
+    """Start with 1 item slot and unlock up to 3 slots via Progressive Item Slot."""
     display_name = "Randomize Item Slots"
     default = True
 
 
 class IncludeBossDemands(Toggle):
-    """Include the 36 Boss Demands (4 per series) as location checks."""
+    """Include the 36 Boss Demands (4 per series) as checks."""
     display_name = "Include Boss Demands"
     default = True
 
 
 class IncludeFanRanks(Toggle):
-    """Include reaching SinglePlayer Fan Status Ranks 2 through 25 (player level-ups) as 24 location checks."""
+    """Include Fan Status Ranks 2-25 as 24 checks."""
     display_name = "Include Fan Status Ranks"
     default = True
 
 
 class IncludeFanDemands(Toggle):
-    """Include mid-race Track Fan Demand completion milestones (1 through 30) as extra location checks."""
+    """Include up to 30 mid-race Track Fan Demand milestones as checks."""
     display_name = "Include Track Fan Demands"
     default = True
 
 
 class StarterCarClass(Choice):
-    """Class of the randomly chosen starting car."""
+    """Class pool for the randomly assigned starting car."""
     display_name = "Starter Car Class"
     option_class_d = 0
     option_any_class = 1
@@ -88,11 +74,38 @@ class StarterCarClass(Choice):
 
 
 class TrapChance(Range):
-    """Percentage probability that a filler item is replaced with a race trap (Speed Brake, Shock Field, Mine Blast, Phantom Ram, or Critical 1-Hit HP)."""
+    """Percentage chance for filler items to be replaced by in-race traps."""
     display_name = "Trap Chance"
     range_start = 0
     range_end = 100
     default = 20
+
+
+class SkipTutorials(Toggle):
+    """Skip Career tutorial and event demonstration videos when selecting events."""
+    display_name = "Skip Tutorials & Demo Videos"
+    default = True
+
+
+class MysteryPickups(Choice):
+    """[Experimental] Replace static track power-up pads with cycling random power-up pads.
+    Checkpoint events always keep their fixed Stopwatches and Nitros.
+    - off: Static power-up pads in all events.
+    - races_only: Cycling random pads in Races and Boss One-on-Ones.
+    - races_and_destruction: WARNING - Also randomizes pads in Destruction events, making score targets much harder."""
+    display_name = "Random Power-up Pads (Experimental)"
+    option_off = 0
+    option_races_only = 1
+    option_races_and_destruction = 2
+    default = 0
+
+
+BLUR_OPTION_GROUPS = [
+    OptionGroup("Extras", [
+        SkipTutorials,
+        MysteryPickups,
+    ]),
+]
 
 
 @dataclass
@@ -100,7 +113,6 @@ class BlurOptions(PerGameCommonOptions):
     lights_for_showdown: LightsForShowdown
     bosses_for_showdown: BossesForShowdown
     boss_check_count: BossCheckCount
-    mystery_pickups: MysteryPickups
     randomize_events: RandomizeEvents
     randomize_powerups: RandomizePowerups
     randomize_item_slots: RandomizeItemSlots
@@ -110,3 +122,5 @@ class BlurOptions(PerGameCommonOptions):
     starter_car_class: StarterCarClass
     trap_chance: TrapChance
     death_link: DeathLink
+    skip_tutorials: SkipTutorials
+    mystery_pickups: MysteryPickups

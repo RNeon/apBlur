@@ -35,6 +35,10 @@ jobs:
       - name: Build blur.apworld and mod zip
         run: python tools/build_release.py
 
+      - name: Extract changelog notes for tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python tools/extract_changelog.py "${{ github.ref_name }}"
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -47,6 +51,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: dist/release_notes.md
           files: |
             dist/blur.apworld
             dist/Blur_Archipelago_Mod.zip

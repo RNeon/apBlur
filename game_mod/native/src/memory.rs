@@ -25,7 +25,8 @@ const RVA_FN_GET_PHYSICS_VEHICLE: usize = 0x0003_5E60;
 const VEH_OFFSET_ACTOR_COMP_IDX: usize = 0x0314; // u8 index passed to `0x00435E60` for world transform component
 const VEH_OFFSET_CURRENT_HP: usize = 0x03DC; // i32
 const VEH_OFFSET_MAX_HP: usize = 0x03E0; // i32
-const VEH_OFFSET_SLOTS_PTR: usize = 0x0EAC; // PerkSlot[3] (24 bytes each; +0x00 = i32 perk_type, -1 = empty)
+const VEH_OFFSET_SLOTS_PTR: usize = 0x0EAC; // C_Vector<PerkSlot>::m_data (24 bytes each; NULL until first pickup!)
+const VEH_OFFSET_SLOTS_LEN: usize = 0x0EB4; // C_Vector<PerkSlot>::m_size (i32 occupied slot count 0..=3)
 
 /// Offsets inside `C_PhysicsVehicle` (returned by `GetPhysicsVehicle(veh, veh_idx)`):
 const PHYS_VEH_OFFSET_FAKE_PHYSICS_PENDING: usize = 0x07E8; // i32 FakePhysics effect enum (1..26)
@@ -766,6 +767,10 @@ pub fn install_hooks() -> bool {
         return false;
     }
     unsafe {
+        // Permanently disable `Game.PreviouslyOnBlurEnabled` (`VA 0x01212EC0`, checked by `Amax.CanShowPreviouslyOnBlur` @ `0x00B860D0`)
+        // because randomized Multiworld progression makes vanilla "Previously on Blur" recaps inaccurate/broken.
+        ptr::write_volatile((base + 0x00E1_2EC0) as *mut u8, 0);
+
         let new_give = hooked_give_perk_to_slot as *const () as usize;
         for rva in RVAS_VTABLE_GIVE_PERK_TO_SLOT {
             if let Some(orig) = patch_vtable_slot((base + rva) as *mut usize, new_give) {
@@ -1039,7 +1044,8 @@ pub fn enforce_player_inventory_constraints() {
         sync_native_rules_slot_cap(inv_ptr, player_idx, max_slots);
 
         let slots_ptr = *((veh + VEH_OFFSET_SLOTS_PTR) as *const usize);
-        if slots_ptr == 0 {
+        let slot_len = (*((veh + VEH_OFFSET_SLOTS_LEN) as *const i32)).clamp(0, 3) as usize;
+        if slots_ptr == 0 || slot_len == 0 {
             return;
         }
 
@@ -1048,34 +1054,36 @@ pub fn enforce_player_inventory_constraints() {
         let remove_slot: unsafe extern "thiscall" fn(usize, i32, i32, i32) =
             std::mem::transmute(exe_base() + RVA_FN_PERK_INV_REMOVE_SLOT);
 
-        // Pass 1: Remove any slot (`0`, `1`, `2`) holding a locked power-up (unless gifted by `Helper: Random Power-up`)
-        for slot_idx in (0..3).rev() {
-            let slot_addr = slots_ptr + (slot_idx as usize) * 24;
+        // Pass 1: Remove any active slot (`0..slot_len`) holding a locked power-up (unless gifted by `Helper: Random Power-up`)
+        for slot_idx in (0..slot_len).rev() {
+            let cur_ptr = *((veh + VEH_OFFSET_SLOTS_PTR) as *const usize);
+            let cur_len = (*((veh + VEH_OFFSET_SLOTS_LEN) as *const i32)).clamp(0, 3) as usize;
+            if cur_ptr == 0 || slot_idx >= cur_len {
+                continue;
+            }
+            let slot_addr = cur_ptr + slot_idx * 24;
             let perk_type = *(slot_addr as *const i32);
             if (0..8).contains(&perk_type) && (mask & (1u32 << (perk_type as u32))) == 0 {
                 crate::file_log(&format!(
-                    "[Inventory] Stripping locked perk_type={perk_type} from fixed slot {slot_idx}"
+                    "[Inventory] Stripping locked perk_type={perk_type} from slot {slot_idx}"
                 ));
-                remove_slot(inv_ptr, slot_idx, 1, 0);
+                remove_slot(inv_ptr, slot_idx as i32, 1, 0);
             }
         }
 
-        // Pass 2: Count occupied slots (`perk_type != -1`) and remove any beyond `max_slots` (from slot 2 downwards)
-        let mut occupied_indices = Vec::with_capacity(3);
-        for slot_idx in 0..3 {
-            let slot_addr = slots_ptr + (slot_idx as usize) * 24;
-            let perk_type = *(slot_addr as *const i32);
-            if perk_type != -1 {
-                occupied_indices.push(slot_idx);
+        // Pass 2: Remove any occupied slots beyond `max_slots` (from top slot downwards)
+        let mut cur_len = (*((veh + VEH_OFFSET_SLOTS_LEN) as *const i32)).clamp(0, 3);
+        while cur_len > max_slots {
+            let excess_slot = cur_len - 1;
+            crate::file_log(&format!(
+                "[Inventory] Removing excess item in slot {excess_slot} to fit cap {max_slots}/3"
+            ));
+            remove_slot(inv_ptr, excess_slot, 1, 0);
+            let next_len = (*((veh + VEH_OFFSET_SLOTS_LEN) as *const i32)).clamp(0, 3);
+            if next_len >= cur_len {
+                break;
             }
-        }
-        while (occupied_indices.len() as i32) > max_slots {
-            if let Some(excess_slot) = occupied_indices.pop() {
-                crate::file_log(&format!(
-                    "[Inventory] Removing excess item in fixed slot {excess_slot} to fit cap {max_slots}/3"
-                ));
-                remove_slot(inv_ptr, excess_slot, 1, 0);
-            }
+            cur_len = next_len;
         }
     }
 }
@@ -1591,17 +1599,8 @@ pub fn grant_bonus_powerup_to_slot(player_idx_0based: i32, perk: PerkType) -> bo
     unsafe {
         let max_slots = MAX_PLAYER_SLOTS.load(Ordering::Relaxed).clamp(1, 3);
         sync_native_rules_slot_cap(inv_ptr, player_idx_0based, max_slots);
-        let slots_ptr = *((veh + VEH_OFFSET_SLOTS_PTR) as *const usize);
-        if slots_ptr == 0 {
-            return false;
-        }
-        let mut occupied = 0i32;
-        for slot_idx in 0..3usize {
-            let ptype = *((slots_ptr + slot_idx * 24) as *const i32);
-            if ptype != -1 {
-                occupied += 1;
-            }
-        }
+        // `veh + 0x0EB4` is `C_Vector<PerkSlot>::m_size` (`0..=3`), valid even before the first pickup allocates `+0x0EAC`!
+        let occupied = (*((veh + VEH_OFFSET_SLOTS_LEN) as *const i32)).clamp(0, 3);
         if occupied >= max_slots {
             return false;
         }
@@ -1614,6 +1613,7 @@ pub fn grant_bonus_powerup_to_slot(player_idx_0based: i32, perk: PerkType) -> bo
 
         let bit = 1u32 << (perk as u32);
         BONUS_GIFTED_PERK_MASK.fetch_or(bit, Ordering::Relaxed);
+        ALLOW_BONUS_PERK_BYPASS.store(1, Ordering::Relaxed);
 
         let base = exe_base();
         let disable_ptr = (base + perk.disable_flag_rva()) as *mut u8;
@@ -1638,8 +1638,9 @@ pub fn grant_bonus_powerup_to_slot(player_idx_0based: i32, perk: PerkType) -> bo
         }
 
         let charges = if matches!(perk, PerkType::Bolt) { 3 } else { 1 };
-        let ret = orig_fn(inv_ptr, perk as i32, -1, charges, 0, 0);
+        let ret = orig_fn(inv_ptr, perk as i32, 255, charges, 0, 0);
 
+        ALLOW_BONUS_PERK_BYPASS.store(0, Ordering::Relaxed);
         if !mixed_flag_ptr.is_null() && saved_mixed_flag == 0 {
             ptr::write_volatile(mixed_flag_ptr, 0);
         }
@@ -1647,13 +1648,7 @@ pub fn grant_bonus_powerup_to_slot(player_idx_0based: i32, perk: PerkType) -> bo
             ptr::write_volatile(disable_ptr, saved_disable);
         }
 
-        let mut occupied_after = 0i32;
-        for slot_idx in 0..3usize {
-            let ptype = *((slots_ptr + slot_idx * 24) as *const i32);
-            if ptype != -1 {
-                occupied_after += 1;
-            }
-        }
+        let occupied_after = (*((veh + VEH_OFFSET_SLOTS_LEN) as *const i32)).clamp(0, 3);
         let ok = ret != 0 && occupied_after > occupied;
         crate::file_log(&format!(
             "[Assist:RandomPerk] Gifted {perk:?} (charges={charges}) into free slot on veh {player_idx_0based} ({occupied} -> {occupied_after}/{max_slots}, ret={ret}) -> ok={ok}"
@@ -1770,6 +1765,33 @@ fn get_sp_state_ptr() -> Option<usize> {
 
 pub fn is_career_loaded() -> bool {
     get_sp_state_ptr().is_some()
+}
+
+/// Marks Career tutorial and mode/fan demonstration videos (`0x0001_83FF` in `[profile + 0x20AC]`:
+/// `glossy_intro`, `tutorial_1..2`, `race/destruction/checkpoint/fan/one_on_one/power_ups`, `fan_par/run/demand`)
+/// as already seen in the active player profile, leaving `end_of_game` (`0x6000`) and `tier/boss` (`0x1C00`) intact.
+pub fn mark_tutorial_videos_played() -> bool {
+    const RVA_ACTIVE_PROFILE_IDX: usize = 0x00CE_6B04; // VA 0x010E6B04 (`0..6`, `-1` if none)
+    const RVA_PROFILE_MANAGER: usize = 0x00E1_34D8; // VA 0x012134D8 (`+0x10 + idx * 0x2100`)
+    const TUTORIAL_DEMO_VIDEO_MASK: u32 = 0x0001_83FF;
+
+    let base = exe_base();
+    if base == 0 {
+        return false;
+    }
+    unsafe {
+        let idx = ptr::read_volatile((base + RVA_ACTIVE_PROFILE_IDX) as *const i32);
+        if !(0..7).contains(&idx) {
+            return false;
+        }
+        let profile_ptr = base + RVA_PROFILE_MANAGER + 0x10 + (idx as usize) * 0x2100;
+        let mask_ptr = (profile_ptr + 0x20AC) as *mut u32;
+        let cur = ptr::read_volatile(mask_ptr);
+        if (cur & TUTORIAL_DEMO_VIDEO_MASK) != TUTORIAL_DEMO_VIDEO_MASK {
+            ptr::write_volatile(mask_ptr, cur | TUTORIAL_DEMO_VIDEO_MASK);
+        }
+        true
+    }
 }
 
 /// Recomputes and writes `sp_state[+0x00]` (`player_rank`, `1..25`) from `sp_state[+0x08..+0x0C]` (`i64 total_fans`)

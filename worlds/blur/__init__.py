@@ -18,7 +18,7 @@ from .locations import (
     LOCATION_TABLE,
     SERIES_NAMES,
 )
-from .options import BlurOptions
+from .options import BLUR_OPTION_GROUPS, BlurOptions
 
 # Boss Demands that require specific Power-ups when RandomizePowerups is enabled
 DEMAND_REQUIRED_POWERUP: dict[str, str] = {
@@ -78,6 +78,7 @@ WEIGHTED_FILLER_ITEMS: tuple[tuple[str, int], ...] = (
 
 class BlurWebWorld(WebWorld):
     theme = "ocean"
+    option_groups = BLUR_OPTION_GROUPS
     tutorials = [
         Tutorial(
             tutorial_name="Blur Archipelago Setup Guide",
@@ -524,6 +525,7 @@ class BlurWorld(World):
             "tier_step_divisor": 9,
             "bosses_for_showdown": int(self.options.bosses_for_showdown.value),
             "boss_check_count": int(self.options.boss_check_count.value),
+            "skip_tutorials": bool(self.options.skip_tutorials.value),
             "mystery_pickups": int(self.options.mystery_pickups.value),
             "randomize_events": bool(self.options.randomize_events.value),
             "randomize_powerups": bool(self.options.randomize_powerups.value),

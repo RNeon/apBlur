@@ -1,16 +1,17 @@
 # Blur Archipelago Setup & Usage Guide
 
-This guide walks you step by step through installing **apBlur** and connecting **Blur (PC, Patch 1.2)** to an **[Archipelago](https://archipelago.gg/)** multiworld session.
+This guide walks through installing **apBlur** and connecting **Blur (PC, Patch 1.2)** to an **[Archipelago](https://archipelago.gg/)** multiworld session.
 
 ---
 
 ## 1. Requirements
 
-- **Blur for PC (Patch 1.2 / DRM-free executable):**
-  - The native `blur_ap.dll` module targets the official PC Patch 1.2 binary (`Blur.exe`, `13,738,496` bytes).
-  - Starting on a clean Single Player save profile is recommended (back up your original save folder beforehand if you want to keep prior progress).
-- **Archipelago `0.6.6` or newer** installed on your PC (to generate multiworlds, host a local server, or open the *Text Client*).
-- Both release files from the **[Releases](https://github.com/RNeon/apBlur/releases)** page:
+- **Blur for PC (Patch 1.2):**
+  - `blur_ap.dll` requires the PC version updated to Patch 1.2 (`Blur.exe`).
+  - Using a clean game installation dedicated to Single Player and a fresh save profile is recommended (back up your original save beforehand if you want to keep prior progress).
+  - **Important (Do not mix with Amax-Emu Online):** Even though this mod uses Amax's offline Lua loader, **do not install or use it alongside the Amax-Emu online multiplayer client** or in online *Blur* matches (it is strictly for offline Single Player Career and would be considered cheating online).
+- **Archipelago `0.6.6` or newer** installed on your PC.
+- Both files from the **[Releases](https://github.com/RNeon/apBlur/releases)** page:
   1. **`blur.apworld`**
   2. **`Blur_Archipelago_Mod.zip`**
 
@@ -19,30 +20,16 @@ This guide walks you step by step through installing **apBlur** and connecting *
 ## 2. Install the APWorld & Configure Your YAML
 
 1. Copy `blur.apworld` into your Archipelago `custom_worlds` directory (e.g., `C:\ProgramData\Archipelago\custom_worlds\blur.apworld`).
-2. Open **Archipelago Launcher** and click **Generate Template Settings**.
-3. Copy `Blur.yaml` from `Players/Templates` into `Players/`, rename it, and configure your options:
-   - `name`: Your player slot alias in the multiworld (e.g., `Player1`).
-   - `lights_for_showdown`: Number of multiworld Lights required to unlock the final Series 9 (*The Showdown*) One-on-One event. Series 1–9 open across 9 progressive steps (`0/9` through `8/9` of this goal), leaving a final Light step before the Showdown Boss.
-   - `bosses_for_showdown`: Number of Rival Bosses (`0` to `8`, default `0`) that must also be defeated before the final Showdown race unlocks.
-   - `boss_check_count`: Choose whether defeating each Rival Boss One-on-One (Series 1–8) awards **3 checks** (`three_rewards`, default: Victory, Boss Car Prize, Boss Mod Prize) or **8 checks** (`eight_lights`, matching the 8 Light icons on the UI card).
-   - `mystery_pickups` *(Experimental)*: Replaces static track power-up pads with multiplayer-style shuffling random pads cycling across all 8 power-ups (`off` by default, `races_only` for Races and One-on-Ones, or `races_and_destruction` — **WARNING**: makes Destruction targets significantly harder). You can still only pick up power-ups you have unlocked in Archipelago.
-   - `randomize_events`: Shuffles all 54 standard Single Player events across the 9 Career series while keeping each series' boss event in place.
-   - `randomize_powerups`: Shuffles the 8 race power-ups into the multiworld pool.
-   - `randomize_item_slots`: Starts you with **1 active item slot** and unlocks up to **3 slots** via `Progressive Item Slot`.
-   - `include_boss_demands`: Includes all 36 Boss Demands (4 per series) as location checks.
-   - `include_fan_ranks`: Includes Player Fan Status Ranks 2 through 25 as 24 location checks.
-   - `include_fan_demands`: Includes up to 30 location checks for completing unique mid-race Track Fan Demands.
-   - `starter_car_class`: Picks your precollected starter car from Class D (`class_d`) or any vehicle class (`any_class`).
-   - `trap_chance`: Percentage chance for filler items to become in-race traps.
-   - `death_link`: Synchronizes vehicle wrecks bidirectionally with other DeathLink players.
+2. Open **Archipelago Launcher** and use **Options Creator** (selecting **Blur**) or click **Generate Template Settings** to create `Players/Templates/Blur.yaml`.
+3. Set your `name` (e.g., `Player1`) and adjust your session options (`lights_for_showdown`, `bosses_for_showdown`, `boss_check_count`, `randomize_events`, power-up/slot locks, traps, `death_link`, or the **Extras** group with `skip_tutorials` and `mystery_pickups`). Each option is documented directly inside the generated YAML.
 
 ---
 
 ## 3. Install the Mod into Your Blur Folder (2 Steps)
 
-1. **Extract all contents of `Blur_Archipelago_Mod.zip`** directly into your `Blur` root folder (next to `Blur.exe`).
-2. **Double-click `Install_apBlur.bat`**.
-   - The script automatically downloads the 7 required offline Lua hook loader files (`d3d9.dll`, `lua5.1.dll`, `lua_hooks.asi`, `init.luac`, `init.lua`, `loader.lua`, and `fps.lua`) from **Amax-Emu**'s official repository, enables the 4GB Large Address Aware (LAA) flag on `Blur.exe` (saving a backup as `Blur.exe.bak`), and creates `amax\plugins\archipelago\connection.cfg` if needed.
+1. **Extract `Blur_Archipelago_Mod.zip`** directly into your `Blur` root folder (next to `Blur.exe`).
+2. **Run `Install_apBlur.bat`**.
+   - Downloads the 7 offline Lua loader files (`d3d9.dll`, `lua5.1.dll`, `lua_hooks.asi`, `init.luac`, `init.lua`, `loader.lua`, and `fps.lua`) from **Amax-Emu**'s official repository, enables the 4GB Large Address Aware (LAA) flag on `Blur.exe` (saving `Blur.exe.bak`), and creates `amax\plugins\archipelago\connection.cfg` if needed.
 
 Full contents of `Install_apBlur.bat`:
 
@@ -151,17 +138,17 @@ echo.
 pause
 ```
 
-*(If you prefer manual installation without running the `.bat`, download `amax_client_files.zip` from [Amax-Emu/amax_emu_files](https://github.com/Amax-Emu/amax_emu_files), copy those exact 7 files next to `Blur.exe`, and keep `amax/plugins/plugins.lua` from `Blur_Archipelago_Mod.zip`).*
+*(For manual installation without running the `.bat`: download `amax_client_files.zip` from [Amax-Emu/amax_emu_files](https://github.com/Amax-Emu/amax_emu_files), copy those 7 files next to `Blur.exe` while keeping `amax/plugins/plugins.lua` from `Blur_Archipelago_Mod.zip`, and enable the 4GB LAA flag on `Blur.exe`).*
 
 ---
 
 ## 4. Connecting to an Archipelago Server
 
-**apBlur** embeds a native WebSocket client inside `blur_ap.dll` (`ws://` local and `wss://` for `archipelago.gg`), so no external bridge client is needed. Choose either method:
+Connect directly without external bridge clients using either method:
 
 ### Method 1 — `connection.cfg` + `F4` Hotkey
 
-Open `amax/plugins/archipelago/connection.cfg` in Notepad:
+Edit `amax/plugins/archipelago/connection.cfg`:
 
 ```ini
 # apBlur - Archipelago Connection Config
@@ -173,24 +160,23 @@ debug_hotkeys=0
 ```
 
 - With `auto_connect=1`, *Blur* connects automatically on startup.
-- If you edit `connection.cfg` while the game is running, save the file and press **`F4`** in-game to reconnect immediately.
+- If you edit `connection.cfg` while the game is open, save it and press **`F4`** to reconnect.
 
 ### Method 2 — In-Game Account Login Screen
 
-1. On Blur's in-game online account login screen, the **Username** field supports up to **255 characters** (automatically scaling the font to fit long addresses) and comes pre-filled with your current config:
+1. On Blur's in-game online account login screen, enter in **Username**:
 
    ```text
    Slot@host:port
    ```
 
    Local example: `Player1@localhost:38281` · Hosted example: `Player1@archipelago.gg:51234`
-2. Enter the room password in **Password** (leave it blank or type `-` if there is no password).
-3. Submit the login — `apBlur` saves your details to `connection.cfg`, connects to Archipelago, and displays your **Archipelago Slot Name** as your player name across Blur.
+2. Enter the room password in **Password** (leave blank or type `-` if none).
+3. Submit the login — `apBlur` saves your settings to `connection.cfg` and connects.
 
 ---
 
-## 5. Gameplay Notes & Uninstallation
+## 5. Logs & Uninstallation
 
-- **Menu & In-Race Notifications:** Dynamic banners render both across frontend menus / post-race screens and on the 3D race HUD whenever checks are sent or items and traps arrive.
-- **Bosses & Victory:** Series 1–8 bosses require unlocking that series via Lights plus its `Boss Pass`. Series 9 (*The Showdown*) unlocks once you collect `lights_for_showdown` Lights, and winning it sends your Victory Goal automatically.
-- **Logs & Clean Uninstall:** Diagnostic logs are written to `amax/log/apblur.log`. Run **`Uninstall_apBlur.bat`** anytime to cleanly remove the mod and loader files from your Blur folder.
+- Connection and gameplay logs are saved to `amax/log/apblur.log`.
+- Run **`Uninstall_apBlur.bat`** anytime to cleanly remove the mod files from your Blur folder.

@@ -35,6 +35,7 @@ local SWIRL_LEN = 3.2
 -- Timing constants
 local HOLD, SLIDE = 5.2, 0.7
 local HUD_START_DELAY = 1.4
+local MENU_START_DELAY = 0.55
 
 -- 4 rotating banks of 3 dynamic string store slots (`STR_90..101`)
 local STR_BASE_SLOT = 90
@@ -53,9 +54,11 @@ local function ensure_banner()
     end
     B = {
         clock = 0.0,
+        last_os_clock = nil,
         hud_ready = false,
         menu_ready = false,
         hud_intro_until = 0.0,
+        menu_intro_until = 0.0,
         str_bank_idx = 0,
         refresh_frame_counter = 0,
         fn_ensure_textures = fn_texture_loader_pending,
@@ -464,6 +467,12 @@ function Banner.set_menu_ready(ready)
         return
     end
     Banner.drop()
+    if ready and not st.menu_ready then
+        st.menu_intro_until = st.clock + MENU_START_DELAY
+    elseif ready then
+        -- Refresh settle delay across consecutive menu screen transitions (e.g. SpMain -> SpEventSelect)
+        st.menu_intro_until = st.clock + MENU_START_DELAY
+    end
     st.menu_ready = (ready == true)
 end
 
@@ -549,6 +558,9 @@ local function show_now(st, item)
         return false
     end
     if st.hud_ready and st.clock < (st.hud_intro_until or 0.0) then
+        return false
+    end
+    if st.menu_ready and not st.hud_ready and st.clock < (st.menu_intro_until or 0.0) then
         return false
     end
 
@@ -660,13 +672,25 @@ local function show_now(st, item)
         st.gadgets = nil
         return false
     end
-    play_sound_for(st, item.kind)
     return true
 end
 
 function Banner.tick()
     local st = ensure_banner()
-    st.clock = st.clock + (1.0 / 60.0)
+    local step_dt = st.hud_ready and (1.0 / 60.0) or (1.0 / 120.0)
+    if type(os) == "table" and type(os.clock) == "function" then
+        local ok_c, now = pcall(os.clock)
+        if ok_c and type(now) == "number" then
+            if st.last_os_clock then
+                local raw_dt = now - st.last_os_clock
+                if raw_dt >= 0.0 and raw_dt <= 0.25 then
+                    step_dt = raw_dt
+                end
+            end
+            st.last_os_clock = now
+        end
+    end
+    st.clock = st.clock + step_dt
     if not st.hud_ready and not st.menu_ready then
         return
     end
@@ -699,32 +723,16 @@ function Banner.tick()
         end
     end
 
-    -- Periodically re-bind active strings on a fresh STR_ bank (~3x/sec) so C++ subscreens
-    -- like SpWrecked/Paused calling ClearStringStore() on EndScreen recover almost instantly.
-    st.refresh_frame_counter = st.refresh_frame_counter + 1
-    if st.refresh_frame_counter >= 20 then
-        st.refresh_frame_counter = 0
-        Banner.refresh_strings()
-    end
-
     local t = st.clock - g.t0
     local hold_dur = g.hold or HOLD
     local flk = st.flicker
     local on_end = flk[#flk - 1]
 
-    -- Adaptive hold pacing when notifications are waiting in the queue:
-    -- 2.2s per banner during bursts of 3+ post-race items, 2.8s when 1-2 are waiting.
-    local waiting_count = (st.q_head <= st.q_tail) and (st.q_tail - st.q_head + 1) or 0
-    if waiting_count > 0 then
-        local min_hold = (waiting_count >= 3) and 2.20 or 2.80
-        if hold_dur > min_hold then
-            local elapsed_hold = math.max(0.0, t - on_end)
-            hold_dur = math.min(hold_dur, math.max(min_hold, elapsed_hold))
-            g.hold = hold_dur
-        end
-    end
-
     local ok = pcall(function()
+        if g.cur_item and not g.cur_item.sfx_played and t >= 0.05 then
+            g.cur_item.sfx_played = true
+            play_sound_for(st, g.cur_item.kind)
+        end
         if t < on_end then
             local a = 0.0
             for i = 1, #flk - 1, 2 do

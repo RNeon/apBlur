@@ -716,6 +716,12 @@ unsafe extern "C" fn lua_ap_set_mystery_pickups(l: *mut LuaState) -> c_int {
     1
 }
 
+unsafe extern "C" fn lua_ap_mark_tutorials_played(l: *mut LuaState) -> c_int {
+    let ok = memory::mark_tutorial_videos_played();
+    lua_ffi::lua_pushboolean(l, if ok { 1 } else { 0 });
+    1
+}
+
 unsafe fn register_all_globals(l: *mut LuaState) {
     lua_ffi::register_global_fn(l, "BlurAP_Rebind", lua_ap_rebind);
     lua_ffi::register_global_fn(l, "BlurAP_Version", lua_ap_version);
@@ -772,6 +778,7 @@ unsafe fn register_all_globals(l: *mut LuaState) {
     lua_ffi::register_global_fn(l, "BlurAP_GrantCareerFans", lua_ap_grant_career_fans);
     lua_ffi::register_global_fn(l, "BlurAP_EnsureUiTextures", lua_ap_ensure_ui_textures);
     lua_ffi::register_global_fn(l, "BlurAP_SetMysteryPickups", lua_ap_set_mystery_pickups);
+    lua_ffi::register_global_fn(l, "BlurAP_MarkTutorialsPlayed", lua_ap_mark_tutorials_played);
 }
 
 unsafe extern "C" fn lua_ap_rebind(l: *mut LuaState) -> c_int {
@@ -806,7 +813,7 @@ pub unsafe extern "C" fn luaopen_archipelago_blur_ap(l: *mut LuaState) -> c_int 
     let detected_lang = detect_game_language();
     memory::set_game_language_spanish(detected_lang == "es");
     file_log(&format!(
-        "[blur_ap.dll] Registered all 54 BlurAP_* Lua bindings successfully (lang={detected_lang})."
+        "[blur_ap.dll] Registered all 55 BlurAP_* Lua bindings successfully (lang={detected_lang})."
     ));
     lua_ffi::lua_pushboolean(l, 1);
     1
