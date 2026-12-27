@@ -14,7 +14,7 @@ local M = {
     info = {
         name = "Archipelago",
         description = "Blur x Archipelago Multiworld Randomizer",
-        version = "0.2.2",
+        version = "0.2.3",
     },
 }
 

@@ -5,6 +5,34 @@ All notable changes for each release are documented in this file (Español / Eng
 
 ---
 
+## [v0.2.3-alpha] - 2026-12-27
+
+### Español
+
+- **Integración con Universal Tracker (`blur.apworld`):**
+  - Añadido soporte nativo *YAML-less* (`ut_can_gen_without_yaml = True` y reconstrucción vía `re_gen_passthrough`) para conectarse directamente desde **Universal Tracker** (y **AVT**) sin requerir un archivo `.yaml` local.
+  - Cuando `randomize_events` está activo, cada ubicación muestra como alias la serie y casilla real donde quedó ubicada dentro del juego (`@ T<Serie> - Event <1..6>`).
+  - Ordenamiento lógico personalizado (`custom_ut_sort`) por Serie (`1–9`), casilla de prueba (`1–6`), exigencias, jefes y orden numérico para Rangos de Fans (`2–25`) y Demandas de Fans (`#1–#30`).
+- **Hints de `Entrance` y Spoiler Log:**
+  - Implementado `extend_hint_information` para que la columna **`Entrance`** en la pestaña *Hints* de Archipelago (y el comando `!hint`) muestre en qué serie y número de prueba cayó realmente un evento randomizado en vez de `Vanilla`.
+  - Añadida al `_Spoiler.txt` la tabla completa de equivalencias de pruebas mezcladas cuando `randomize_events` está habilitado.
+- **Documentación:**
+  - Añadido el código íntegro de `Uninstall_apBlur.bat` en las guías de instalación (`setup_es.md` y `setup_en.md`).
+
+### English
+
+- **Universal Tracker Integration (`blur.apworld`):**
+  - Added built-in YAML-less **Universal Tracker** (and **AVT**) support (`ut_can_gen_without_yaml = True` + `re_gen_passthrough` slot reconstruction) with no local `.yaml` file required.
+  - When `randomize_events` is enabled, each shuffled event check displays its actual in-game Series and slot alias (`@ T<Series> - Event <1..6>`).
+  - Added custom logical ordering (`custom_ut_sort`) matching in-game Series (`1–9`), event slots (`1–6`), demands, bosses, and numeric sorting for Fan Status Ranks (`2–25`) and Track Fan Demands (`#1–#30`).
+- **`Entrance` Hints & Spoiler Log:**
+  - Implemented `extend_hint_information` so Archipelago's **`Entrance`** column in the *Hints* tab (and `!hint` output) shows the actual Series and slot of shuffled events instead of `Vanilla`.
+  - Added the full shuffled Series event mapping table to `_Spoiler.txt` when `randomize_events` is enabled.
+- **Documentation:**
+  - Added the full verbatim contents of `Uninstall_apBlur.bat` to both setup guides (`setup_es.md` and `setup_en.md`).
+
+---
+
 ## [v0.2.2-alpha] - 2026-12-26
 
 ### Español

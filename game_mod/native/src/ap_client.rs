@@ -276,7 +276,7 @@ impl WsClient {
              Sec-WebSocket-Key: {sec_key}\r\n\
              Sec-WebSocket-Version: 13\r\n\
              Sec-WebSocket-Extensions: permessage-deflate\r\n\
-             User-Agent: apBlur/0.2.2\r\n\r\n"
+             User-Agent: apBlur/0.2.3\r\n\r\n"
         );
         transport.write_all_retry(req.as_bytes())?;
 

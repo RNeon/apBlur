@@ -9,7 +9,7 @@ Copia `blur.apworld` en la carpeta `custom_worlds` de Archipelago, abre **Archip
 - **Series Progresivas y Meta en The Showdown:** Las Series 1 a 9 se abren en 9 escalones conforme recibes **Luces** (`x1`, `x3`, `x5`) del multiworld. Alcanzar `lights_for_showdown` (y opcionalmente derrotar a `bosses_for_showdown` Jefes Rivales) desbloquea el Uno contra uno final de la Serie 9.
 - **Vehículos, Potenciadores, Slots, Pases y Mods de Jefe:** Inicias con 1 auto preasignado y obtienes del multiworld los otros 69 vehículos, los 8 potenciadores, capacidad de slots (`1–3`), Pases de Jefe (Series 1–8) y Modificadores pasivos.
 - **Opciones Extra:** Mezcla las 54 pruebas estándar entre las 9 Series (`randomize_events`), omite tutoriales y videos demostrativos (`skip_tutorials`) o activa de forma experimental paneles de potenciadores aleatorios en pista (`mystery_pickups`).
-- **Ayudas, Trampas y DeathLink:** Paquetes de Fans (`+50` a `+1000 Fans`), ayudas instantáneas en carrera, 5 trampas físicas y `DeathLink` bidireccional.
+- **Ayudas, Trampas, DeathLink y Universal Tracker:** Paquetes de Fans (`+50` a `+1000 Fans`), ayudas instantáneas en carrera, 5 trampas físicas, `DeathLink` bidireccional, soporte de `Entrance` en Hints y **Universal Tracker** integrado sin requerir YAML local.
 
 ## ¿Qué cuenta como ubicación (check)?
 

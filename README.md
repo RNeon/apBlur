@@ -30,6 +30,7 @@
 - **Trampas, DeathLink y Cliente Integrado:**
   - **5 Trampas en carrera:** `Speed Brake`, `Shock Field`, `Mine Blast`, `Phantom Ram` y `Critical 1-Hit HP`, además de **DeathLink** bidireccional.
   - Conexión directa (`ws://` y `wss://`) desde `connection.cfg` (`F4`) o desde la pantalla de login del juego (`Slot@servidor:puerto`), con notificaciones en menús y en carrera.
+  - Soporte nativo para **Universal Tracker** (sin requerir YAML local) y columna **`Entrance`** en Hints para pruebas mezcladas.
 
 ### Instalación y Uso (Español)
 
@@ -63,6 +64,7 @@ Guía paso a paso: **[worlds/blur/docs/setup_es.md](worlds/blur/docs/setup_es.md
 - **Traps, DeathLink & Built-in Client:**
   - **5 In-Race Traps:** `Speed Brake`, `Shock Field`, `Mine Blast`, `Phantom Ram`, and `Critical 1-Hit HP`, plus bidirectional **DeathLink**.
   - Direct `ws://` and `wss://` connection via `connection.cfg` (`F4`) or Blur's in-game login screen (`Slot@host:port`), with notifications in menus and during races.
+  - Built-in **Universal Tracker** support (YAML-less tracking) and shuffled event **`Entrance`** info in Archipelago Hints.
 
 ### Setup Guide (English)
 

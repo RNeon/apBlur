@@ -1,3 +1,5 @@
+from typing import Any, TextIO
+
 from BaseClasses import CollectionState, ItemClassification, Region, Tutorial
 from worlds.AutoWorld import WebWorld, World
 
@@ -106,6 +108,7 @@ class BlurWorld(World):
     web = BlurWebWorld()
     options_dataclass = BlurOptions
     options: BlurOptions
+    ut_can_gen_without_yaml = True
 
     item_name_to_id = ITEM_NAME_TO_ID
     location_name_to_id = LOCATION_NAME_TO_ID
@@ -113,9 +116,13 @@ class BlurWorld(World):
     starter_car_name: str = ""
     shuffled_event_ids: list[int]
     event_tier_by_sp_id: dict[int, int]
+    event_slot_by_sp_id: dict[int, tuple[int, int]]
     tier_event_classes: dict[int, set[str]]
     tier_events: dict[int, list[dict]]
     boss_event_by_tier: dict[int, dict]
+    location_id_to_alias: dict[int, str]
+    _ut_sort_keys: dict[str, str]
+    _ut_passthrough_applied: bool = False
 
     def _required_lights_for_tier(self, tier: int) -> int:
         if tier <= 1:
@@ -123,12 +130,52 @@ class BlurWorld(World):
         return int(self.options.lights_for_showdown.value * (tier - 1) / 9)
 
     def generate_early(self) -> None:
-        # If Series events are not shuffled, Tier 1 only contains Class D events, so starter must be Class D.
-        if self.options.starter_car_class.value == 0 or not self.options.randomize_events:
-            candidates = list(CARS_BY_CLASS["D"])
+        self._ut_passthrough_applied = False
+        re_gen_passthrough = getattr(self.multiworld, "re_gen_passthrough", None)
+        ut_slot_data: dict[str, Any] | None = None
+        if isinstance(re_gen_passthrough, dict) and self.game in re_gen_passthrough:
+            raw_sd = re_gen_passthrough[self.game]
+            if isinstance(raw_sd, dict):
+                ut_slot_data = raw_sd
+                self._ut_passthrough_applied = True
+                for int_opt in (
+                    "lights_for_showdown",
+                    "bosses_for_showdown",
+                    "boss_check_count",
+                    "mystery_pickups",
+                ):
+                    if int_opt in ut_slot_data and hasattr(self.options, int_opt):
+                        getattr(self.options, int_opt).value = int(ut_slot_data[int_opt])
+                for bool_opt in (
+                    "skip_tutorials",
+                    "randomize_events",
+                    "randomize_powerups",
+                    "randomize_item_slots",
+                    "include_boss_demands",
+                    "include_fan_ranks",
+                    "include_fan_demands",
+                    "death_link",
+                ):
+                    if bool_opt in ut_slot_data and hasattr(self.options, bool_opt):
+                        getattr(self.options, bool_opt).value = int(bool(ut_slot_data[bool_opt]))
+
+        non_boss_events = [ev for ev in EVENTS if ev["kind"] != "boss"]
+        non_boss_by_id = {ev["sp_event_id"]: ev for ev in non_boss_events}
+
+        ut_starter = (
+            str(ut_slot_data.get("starter_car", ""))
+            if ut_slot_data is not None
+            else ""
+        )
+        if ut_starter and ut_starter in ITEM_TABLE:
+            self.starter_car_name = ut_starter
         else:
-            candidates = [v.name for v in VEHICLE_ITEMS]
-        self.starter_car_name = self.random.choice(candidates)
+            # If Series events are not shuffled, Tier 1 only contains Class D events, so starter must be Class D.
+            if self.options.starter_car_class.value == 0 or not self.options.randomize_events:
+                candidates = list(CARS_BY_CLASS["D"])
+            else:
+                candidates = [v.name for v in VEHICLE_ITEMS]
+            self.starter_car_name = self.random.choice(candidates)
         self.multiworld.push_precollected(self.create_item(self.starter_car_name))
 
         starter_class = "D"
@@ -137,9 +184,19 @@ class BlurWorld(World):
                 starter_class = cls
                 break
 
-        non_boss_events = [ev for ev in EVENTS if ev["kind"] != "boss"]
         ordered_non_boss = list(non_boss_events)
-        if self.options.randomize_events:
+        restored_from_ut = False
+        if ut_slot_data is not None and isinstance(ut_slot_data.get("event_order"), list):
+            ut_order = [
+                non_boss_by_id[int(sp_id)]
+                for sp_id in ut_slot_data["event_order"]
+                if int(sp_id) in non_boss_by_id
+            ]
+            if len(ut_order) == len(non_boss_events):
+                ordered_non_boss = ut_order
+                restored_from_ut = True
+
+        if self.options.randomize_events and not restored_from_ut:
             # Guarantee at least 3 immediately playable `race` events matching `starter_class` in Tier 1
             # so Sphere 0 never bottlenecks on a single playable race or power-up-gated Destruction/Checkpoint!
             starter_races = [
@@ -164,11 +221,14 @@ class BlurWorld(World):
         self.shuffled_event_ids = [ev["sp_event_id"] for ev in ordered_non_boss]
         self.boss_event_by_tier = {ev["tier"]: ev for ev in EVENTS if ev["kind"] == "boss"}
         self.event_tier_by_sp_id = {}
+        self.event_slot_by_sp_id = {}
         self.tier_event_classes = {t: set() for t in range(1, 10)}
         self.tier_events = {t: [] for t in range(1, 10)}
         for idx, ev in enumerate(ordered_non_boss):
             assigned_tier = (idx // 6) + 1
+            assigned_slot = (idx % 6) + 1
             self.event_tier_by_sp_id[ev["sp_event_id"]] = assigned_tier
+            self.event_slot_by_sp_id[ev["sp_event_id"]] = (assigned_tier, assigned_slot)
             self.tier_events[assigned_tier].append(ev)
             if ev["car_class"]:
                 self.tier_event_classes[assigned_tier].add(ev["car_class"])
@@ -391,6 +451,9 @@ class BlurWorld(World):
                 (lambda state, req=required_lights: self._count_lights(state) >= req),
             )
 
+        self.location_id_to_alias = {}
+        self._ut_sort_keys = {}
+
         for loc_data in LOCATION_TABLE.values():
             if loc_data.category == "boss_defeated" and loc_data.boss_mode != self.options.boss_check_count.value:
                 continue
@@ -401,8 +464,32 @@ class BlurWorld(World):
             if loc_data.category == "fan_demand" and not self.options.include_fan_demands:
                 continue
             assigned_tier = loc_data.tier
-            if loc_data.sp_event_id is not None and loc_data.sp_event_id in self.event_tier_by_sp_id:
-                assigned_tier = self.event_tier_by_sp_id[loc_data.sp_event_id]
+            assigned_slot = loc_data.event_slot or 0
+            if loc_data.sp_event_id is not None and loc_data.sp_event_id in self.event_slot_by_sp_id:
+                assigned_tier, assigned_slot = self.event_slot_by_sp_id[loc_data.sp_event_id]
+                if self.options.randomize_events:
+                    self.location_id_to_alias[loc_data.code] = (
+                        f"@ {SERIES_NAMES[assigned_tier]} - Event {assigned_slot}"
+                    )
+
+            if loc_data.category in ("light", "fan_par", "fan_run"):
+                cat_ord, sub_ord = 1, loc_data.code % 20
+            elif loc_data.category == "boss_demand":
+                cat_ord, sub_ord = 2, loc_data.code % 100
+            elif loc_data.category == "boss_defeated":
+                cat_ord, sub_ord = 3, loc_data.code % 20
+            elif loc_data.category == "fan_rank":
+                cat_ord, sub_ord = 4, loc_data.milestone_index or 0
+            else:
+                cat_ord, sub_ord = 5, loc_data.milestone_index or 0
+
+            sort_tier = 90 if cat_ord >= 4 else assigned_tier
+            sort_key = f"{sort_tier:02d}:{cat_ord:02d}:{assigned_slot:02d}:{sub_ord:03d}:{loc_data.name}"
+            self._ut_sort_keys[loc_data.name] = sort_key
+            if loc_data.code in self.location_id_to_alias:
+                aliased_label = f"{loc_data.name} ({self.location_id_to_alias[loc_data.code]})"
+                self._ut_sort_keys[aliased_label] = sort_key
+
             reg = tier_regions[assigned_tier]
             loc = BlurLocation(self.player, loc_data.name, loc_data.code, reg)
             loc.access_rule = lambda state, ld=loc_data: self._can_clear_location(state, ld)
@@ -518,6 +605,40 @@ class BlurWorld(World):
             pool.append(self.create_item(self.get_filler_item_name()))
 
         self.multiworld.itempool.extend(pool[:unfilled_count])
+
+    def interpret_slot_data(self, slot_data: dict[str, Any]) -> dict[str, Any] | None:
+        if not getattr(self, "_ut_passthrough_applied", False):
+            return slot_data
+        return None
+
+    def custom_ut_sort(self, region_label: str, location_label: str) -> str:
+        return self._ut_sort_keys.get(location_label, f"99:{region_label}:{location_label}")
+
+    def extend_hint_information(self, hint_data: dict[int, dict[int, str]]) -> None:
+        if not self.options.randomize_events:
+            return
+        player_hints: dict[int, str] = {}
+        for loc_data in LOCATION_TABLE.values():
+            if loc_data.sp_event_id is not None and loc_data.sp_event_id in self.event_slot_by_sp_id:
+                assigned_tier, assigned_slot = self.event_slot_by_sp_id[loc_data.sp_event_id]
+                player_hints[loc_data.code] = f"{SERIES_NAMES[assigned_tier]} - Event {assigned_slot}"
+        if player_hints:
+            hint_data[self.player] = player_hints
+
+    def write_spoiler(self, spoiler_handle: TextIO) -> None:
+        if not self.options.randomize_events:
+            return
+        ev_by_id = {ev["sp_event_id"]: ev for ev in EVENTS if ev["kind"] != "boss"}
+        player_name = self.multiworld.get_player_name(self.player)
+        spoiler_handle.write(f"\n\nBlur Shuffled Series Events ({player_name}):\n")
+        for idx, sp_id in enumerate(self.shuffled_event_ids):
+            assigned_tier = (idx // 6) + 1
+            assigned_slot = (idx % 6) + 1
+            ev = ev_by_id[sp_id]
+            orig_label = f"{SERIES_NAMES[ev['tier']]} - Event {ev['slot']} ({ev['kind'].title()}, Class {ev['car_class']})"
+            spoiler_handle.write(
+                f"  {SERIES_NAMES[assigned_tier]} - Event {assigned_slot} <= {orig_label}\n"
+            )
 
     def fill_slot_data(self) -> dict[str, object]:
         return {
